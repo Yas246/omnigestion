@@ -14,6 +14,7 @@ import {
   Settings,
   CreditCard,
   TrendingUp,
+  Store,
 } from "lucide-react";
 
 const allNavigation = [
@@ -26,6 +27,7 @@ const allNavigation = [
   { name: "Rapports", href: "/reports", icon: TrendingUp, module: "reports" },
   { name: "Clientèle", href: "/clients", icon: Users, module: "clients" },
   { name: "Paramètres", href: "/settings", icon: Settings, module: "settings" },
+  { name: "Boutiques", href: "/boutiques", icon: Store, module: "boutiques", adminOnly: true },
 ];
 
 interface SidebarProps {
@@ -38,7 +40,9 @@ export function Sidebar({ showLogo = true, onMobileMenuClose }: SidebarProps) {
   const { isAdmin, canAccessModule, getFirstAccessiblePage } = usePermissions();
 
   // Filtrer la navigation en fonction des permissions
-  const navigation = allNavigation.filter((item) => {
+  const navigation = allNavigation.filter((item: any) => {
+    // Page Boutiques : admin uniquement
+    if ((item as any).adminOnly) return isAdmin;
     // Les admins ont accès à tout
     if (isAdmin) return true;
     // Vérifier les permissions pour tous les modules, y compris le dashboard
