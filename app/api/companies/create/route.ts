@@ -49,6 +49,33 @@ export async function POST(req: NextRequest) {
         currentCompanyId: companyId,
         updatedAt: new Date(),
       });
+
+      // Sème les défauts : dépôt principal (type main) + caisse principale + settings
+      const whRef = adminDb.collection('companies').doc(companyId).collection('warehouses').doc();
+      transaction.set(whRef, {
+        name: 'Dépôt principal', code: 'MAIN', address: null,
+        type: 'main', isMain: true, isActive: true,
+        createdAt: new Date(), updatedAt: new Date(),
+      });
+
+      const crRef = adminDb.collection('companies').doc(companyId).collection('cash_registers').doc();
+      transaction.set(crRef, {
+        name: 'Caisse principale', code: 'MAIN', isMain: true, isActive: true,
+        warehouseId: null, currentBalance: 0,
+        createdAt: new Date(), updatedAt: new Date(),
+      });
+
+      transaction.set(
+        adminDb.collection('companies').doc(companyId).collection('settings').doc('config'),
+        {
+          invoice: { prefix: 'FAC', nextNumber: 1, showTax: false, showUnitPrice: true, template: 'standard' },
+          stock: { defaultAlertThreshold: 0 },
+          backup: { autoBackupEnabled: false },
+          system: { theme: 'system', language: 'fr' },
+          updatedAt: new Date(),
+        },
+        { merge: true }
+      );
     });
 
     return NextResponse.json({ success: true, companyId });

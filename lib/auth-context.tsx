@@ -201,6 +201,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         updatedAt: serverTimestamp(),
       });
 
+      // Sème les défauts : dépôt principal + caisse principale + settings
+      const { seedCompanyDefaults } = await import('@/lib/services/company-setup');
+      await seedCompanyDefaults(companyId);
+
       // Créer le document utilisateur
       const userRef = doc(db, 'users', userCredential.user.uid);
       await setDoc(userRef, {
