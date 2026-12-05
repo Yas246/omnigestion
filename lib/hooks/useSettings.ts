@@ -12,6 +12,8 @@ import {
   deleteDoc,
   query,
   where,
+  runTransaction,
+  serverTimestamp,
 } from 'firebase/firestore';
 import { db, COLLECTIONS, auth } from '@/lib/firebase';
 import { useAuth } from './useAuth';
@@ -296,6 +298,68 @@ export function useSettings() {
     }
   };
 
+  /** Crée une boutique : warehouse type:'boutique' + sa caisse, en une transaction. */
+  const createBoutique = async (data: { name: string; code?: string; address?: string }) => {
+    if (!user?.currentCompanyId) throw new Error('Utilisateur non connecté');
+
+    const basePath = `companies/${user.currentCompanyId}`;
+    const { warehouseId, cashRegisterId } = await runTransaction(db, async (transaction) => {
+      const whRef = doc(collection(db, `${basePath}/warehouses`));
+      const crRef = doc(collection(db, `${basePath}/cash_registers`));
+      transaction.set(whRef, {
+        ...data,
+        type: 'boutique',
+        isMain: false,
+        isActive: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      transaction.set(crRef, {
+        name: `Caisse ${data.name}`,
+        code: data.code ?? null,
+        isMain: false,
+        isActive: true,
+        warehouseId: whRef.id,
+        currentBalance: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return { warehouseId: whRef.id, cashRegisterId: crRef.id };
+    });
+
+    setWarehouses((prev) => [
+      ...prev,
+      {
+        id: warehouseId,
+        companyId: user.currentCompanyId!,
+        name: data.name,
+        code: data.code,
+        address: data.address,
+        type: 'boutique',
+        isMain: false,
+        isActive: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } as Warehouse,
+    ]);
+
+    await logAudit('create', 'warehouse', warehouseId, `Création boutique ${data.name}`);
+    return { warehouseId, cashRegisterId };
+  };
+
+  /** Active/désactive une boutique (jamais de suppression si stock/employés liés). */
+  const toggleBoutiqueActive = async (id: string, isActive: boolean) => {
+    if (!user?.currentCompanyId) throw new Error('Utilisateur non connecté');
+
+    await updateDoc(doc(db, COLLECTIONS.companyWarehouses(user.currentCompanyId), id), {
+      isActive,
+      updatedAt: new Date(),
+    });
+    setWarehouses((prev) => prev.map((w) => (w.id === id ? { ...w, isActive } : w)));
+
+    await logAudit('update', 'warehouse', id, isActive ? 'Boutique activée' : 'Boutique désactivée');
+  };
+
   // ==================== AUDIT ====================
 
   const logAudit = async (action: string, entityType: string, entityId?: string, description?: string) => {
@@ -340,6 +404,8 @@ export function useSettings() {
     createWarehouse,
     updateWarehouse,
     deleteWarehouse,
+    createBoutique,
+    toggleBoutiqueActive,
     createBackup,
     refresh: fetchCompanyData,
   };
