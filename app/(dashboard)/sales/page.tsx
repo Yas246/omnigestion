@@ -8,6 +8,7 @@ import { useClientCreditsRealtime } from '@/lib/react-query/useClientCreditsReal
 import { useAuth } from '@/lib/hooks/useAuth';
 import { useSettings } from '@/lib/hooks/useSettings';
 import { usePermissions } from '@/lib/hooks/usePermissions';
+import { useBoutiqueContext } from '@/lib/hooks/useBoutiqueContext';
 import { PermissionGate } from '@/components/auth';
 import type { Invoice } from '@/types';
 import { InvoiceDialog } from '@/components/invoices/InvoiceDialog';
@@ -48,19 +49,6 @@ export default function SalesPage() {
   const [dateFilter, setDateFilter] = useState<'today' | 'all' | Date>('today');
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
 
-  // Filtrage local pour la recherche
-  const invoices = useMemo(() => {
-    if (!searchQuery || searchQuery.length < 2) {
-      return rawInvoices;
-    }
-
-    const query = searchQuery.toLowerCase();
-    return rawInvoices.filter(invoice =>
-      invoice.invoiceNumber.toLowerCase().includes(query) ||
-      (invoice.clientName && invoice.clientName.toLowerCase().includes(query))
-    );
-  }, [rawInvoices, searchQuery]);
-
   // Utiliser l'ancien hook pour les fonctions helpers (offline, stock, etc.)
   const {
     createInvoiceOffline,
@@ -76,9 +64,33 @@ export default function SalesPage() {
 
   const { credits, payments } = useClientCreditsRealtime();
   const { user, activeWarehouseId } = useAuth();
+  const { mainWarehouse } = useBoutiqueContext();
   const { company, settings } = useSettings();
   const { canCreateSale, canDeleteSale, canAccessModule, getFirstAccessiblePage, canTransferStock } = usePermissions();
   const canSelfTransfer = canTransferStock();
+  // Contexte = dépôt principal → pas de vente (il alimente les boutiques)
+  const isMainContext = !!activeWarehouseId && mainWarehouse?.id === activeWarehouseId;
+
+  // Scoping boutique : Global (admin) = tout ; sinon la boutique du contexte
+  // (employé épinglé comme admin en contexte). Les factures sans warehouseId
+  // (historiques) restent visibles en Global uniquement.
+  const scopedInvoices = useMemo(() => {
+    if (user?.role === 'admin' && !activeWarehouseId) return rawInvoices;
+    return rawInvoices.filter(inv => inv.warehouseId === activeWarehouseId);
+  }, [rawInvoices, user, activeWarehouseId]);
+
+  // Filtrage local pour la recherche
+  const invoices = useMemo(() => {
+    if (!searchQuery || searchQuery.length < 2) {
+      return scopedInvoices;
+    }
+
+    const query = searchQuery.toLowerCase();
+    return scopedInvoices.filter(invoice =>
+      invoice.invoiceNumber.toLowerCase().includes(query) ||
+      (invoice.clientName && invoice.clientName.toLowerCase().includes(query))
+    );
+  }, [scopedInvoices, searchQuery]);
   const router = useRouter();
 
   // Vérifier les permissions - rediriger si pas d'accès
@@ -459,7 +471,11 @@ export default function SalesPage() {
           )}
 
           <PermissionGate module="sales" action="create">
-            <Button onClick={() => setIsDialogOpen(true)}>
+            <Button
+              onClick={() => setIsDialogOpen(true)}
+              disabled={isMainContext}
+              title={isMainContext ? 'Les ventes se font depuis une boutique — le dépôt principal ne vend pas' : undefined}
+            >
               <Plus className="mr-2 h-4 w-4" />
               Nouvelle facture
             </Button>

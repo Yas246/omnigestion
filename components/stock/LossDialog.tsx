@@ -162,7 +162,7 @@ export function LossDialog({
               name="warehouseId"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Dépôt concerné</FormLabel>
+                  <FormLabel>Boutique concernée</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl>
                       <SelectTrigger>
@@ -252,7 +252,7 @@ export function LossDialog({
                   Récapitulatif de la perte
                 </p>
                 <div className={`text-sm ${isValidQuantity ? 'text-orange-700' : 'text-red-700'}`}>
-                  <p>Dépôt : {selectedWarehouse.name}</p>
+                  <p>Boutique : {selectedWarehouse.name}</p>
                   <p>Stock actuel : {currentStock} {product.unit}</p>
                   <p>Perte : -{quantity} {product.unit}</p>
                   <p className="font-semibold mt-1">

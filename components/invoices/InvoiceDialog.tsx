@@ -39,6 +39,7 @@ import { Loader2, Plus, Trash2, AlertTriangle, DollarSign, Receipt } from 'lucid
 import { useDebounce } from '@/lib/hooks/useDebounce';
 import { useCurrency } from '@/lib/hooks/useCurrency';
 import { useBoutiqueContext } from '@/lib/hooks/useBoutiqueContext';
+import { useAuth } from '@/lib/auth-context';
 
 interface InvoiceDialogProps {
   open: boolean;
@@ -92,6 +93,7 @@ export function InvoiceDialog({
   const { settings } = useSettings();
   const { isAdmin } = usePermissions();
   const { isGlobalView, boutiques, mainWarehouse } = useBoutiqueContext();
+  const { activeWarehouseId } = useAuth();
   const [saleBoutiqueId, setSaleBoutiqueId] = useState<string>('');
   const [items, setItems] = useState<InvoiceItemInput[]>([]);
   const [selectedProductId, setSelectedProductId] = useState<string>('');
@@ -164,7 +166,9 @@ export function InvoiceDialog({
     }
   }, [isWalkInCustomer, paymentMethod, form]);
 
-  // Filtrer les produits selon la recherche (min 3 caractères)
+  // Filtrer les produits selon la recherche (min 3 caractères) + stock de la
+  // boutique de vente : on ne voit que ce que la boutique peut vendre.
+  const saleWarehouseId = saleBoutiqueId || activeWarehouseId || null;
   const filteredProducts = products.filter(p => {
     // Ne filtrer que si la recherche est vide ou a minimum 3 caractères
     if (debouncedProductSearch.length > 0 && debouncedProductSearch.length < 3) {
@@ -173,8 +177,8 @@ export function InvoiceDialog({
     const matchesSearch = !debouncedProductSearch ||
       p.name.toLowerCase().includes(debouncedProductSearch.toLowerCase()) ||
       p.code?.toLowerCase().includes(debouncedProductSearch.toLowerCase());
-    const isActiveAndInStock = p.isActive;
-    return matchesSearch && isActiveAndInStock;
+    const inBoutiqueStock = (p.warehouseQuantities?.find(w => w.warehouseId === saleWarehouseId)?.quantity ?? 0) > 0;
+    return matchesSearch && p.isActive && inBoutiqueStock;
   });
 
   // Filtrer les clients selon la recherche (min 3 caractères)
@@ -420,10 +424,9 @@ export function InvoiceDialog({
             <Label className="text-xs font-medium text-muted-foreground">Boutique de la vente</Label>
             <Select value={saleBoutiqueId} onValueChange={setSaleBoutiqueId}>
               <SelectTrigger className="mt-1 w-full">
-                <SelectValue placeholder="Choisir la boutique (ou le dépôt principal)" />
+                <SelectValue placeholder="Choisir la boutique de la vente" />
               </SelectTrigger>
               <SelectContent>
-                {mainWarehouse && <SelectItem value={mainWarehouse.id}>{mainWarehouse.name}</SelectItem>}
                 {boutiques.map((b) => (
                   <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
                 ))}

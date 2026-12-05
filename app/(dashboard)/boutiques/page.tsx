@@ -36,6 +36,35 @@ export default function BoutiquesPage() {
 
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingBoutique, setEditingBoutique] = useState<Warehouse | null>(null);
+  const [employeeCounts, setEmployeeCounts] = useState<Record<string, number>>({});
+
+  // Compteur d'employés par boutique (liste users de l'entreprise)
+  useEffect(() => {
+    if (!user?.currentCompanyId) return;
+    (async () => {
+      try {
+        const { getAuth } = await import('firebase/auth');
+        const auth = getAuth();
+        if (!auth.currentUser) return;
+        const token = await auth.currentUser.getIdToken();
+        const res = await fetch('/api/users/list', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ companyId: user.currentCompanyId }),
+        });
+        const data = await res.json();
+        const counts: Record<string, number> = {};
+        (data.users || []).forEach((u: any) => {
+          if (u.role === 'employee' && u.warehouseId) {
+            counts[u.warehouseId] = (counts[u.warehouseId] || 0) + 1;
+          }
+        });
+        setEmployeeCounts(counts);
+      } catch {
+        // silencieux : le compteur est informatif
+      }
+    })();
+  }, [user?.currentCompanyId]);
   const boutiques = warehouses.filter((w) => resolveWarehouseType(w) === 'boutique');
 
   // CA du jour par boutique (factures non annulées d'aujourd'hui)
@@ -107,6 +136,9 @@ export default function BoutiquesPage() {
               <CardContent className="text-sm space-y-1">
                 <p>CA du jour : {dayRevenue.toLocaleString('fr-FR')}</p>
                 <p>Valeur stock : {stockValue.toLocaleString('fr-FR')}</p>
+                <p className="flex items-center gap-1 text-muted-foreground">
+                  <Users className="h-3 w-3" /> {employeeCounts[b.id] ?? 0} employé(s)
+                </p>
                 <p className="text-xs text-muted-foreground">Stock valorisé au prix d'achat</p>
                 <div className="flex gap-2 pt-2">
                   <Button variant="outline" size="sm" onClick={() => { setEditingBoutique(b); setIsDialogOpen(true); }}>

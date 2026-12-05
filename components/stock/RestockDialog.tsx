@@ -156,7 +156,7 @@ export function RestockDialog({
               name="warehouseId"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Dépôt à approvisionner</FormLabel>
+                  <FormLabel>Boutique à approvisionner</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl>
                       <SelectTrigger>
@@ -225,7 +225,7 @@ export function RestockDialog({
               <div className="rounded-lg border border-green-200 bg-green-50 p-3">
                 <p className="text-sm font-medium mb-1 text-green-800">Récapitulatif de l'approvisionnement</p>
                 <div className="text-sm text-green-700">
-                  <p>Dépôt : {selectedWarehouse.name}</p>
+                  <p>Boutique : {selectedWarehouse.name}</p>
                   <p>Stock actuel : {currentStock} {product.unit}</p>
                   <p>À ajouter : +{quantity} {product.unit}</p>
                   <p className="font-semibold text-green-800 mt-1">

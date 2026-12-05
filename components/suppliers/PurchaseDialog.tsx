@@ -525,7 +525,7 @@ export function PurchaseDialog({ open, onOpenChange, suppliers }: PurchaseDialog
                   name="warehouseId"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Dépôt *</FormLabel>
+                      <FormLabel>Boutique de réception *</FormLabel>
                       <Select onValueChange={field.onChange} value={field.value}>
                         <FormControl>
                           <SelectTrigger>

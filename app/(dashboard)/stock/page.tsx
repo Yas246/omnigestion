@@ -119,41 +119,62 @@ export default function StockPage() {
   const [historyProduct, setHistoryProduct] = useState<Product | null>(null);
   const [isHistoryDialogOpen, setIsHistoryDialogOpen] = useState(false);
 
-  // Statistiques globales dérivées des produits temps réel (useProductsRealtime)
-  // Les produits sont déjà enrichis avec warehouse_quantities par enrichProductWithWarehouses
+  // Statistiques ventilées sur la vue en cours (contexte du header) :
+  // Global = tous les dépôts ; dépôt principal / boutique = ce lieu uniquement.
+  // Un produit compte dans la vue d'un lieu si son stock y est > 0.
+  const statsBase = useMemo(() => {
+    if (!selectedWarehouse) return rawProducts;
+    return rawProducts.filter(p =>
+      (p.warehouseQuantities?.find(w => w.warehouseId === selectedWarehouse)?.quantity ?? 0) > 0
+    );
+  }, [rawProducts, selectedWarehouse]);
+
   const globalStats = useMemo(() => {
-    const activeProducts = rawProducts.filter(p => p.isActive);
-    const lowStock = activeProducts.filter(p => p.currentStock > 0 && p.currentStock <= p.alertThreshold).length;
-    const outOfStock = activeProducts.filter(p => p.currentStock === 0).length;
+    const activeProducts = statsBase.filter(p => p.isActive);
+    const lowStock = activeProducts.filter(p => {
+      const qty = selectedWarehouse
+        ? (p.warehouseQuantities?.find(w => w.warehouseId === selectedWarehouse)?.quantity ?? 0)
+        : p.currentStock;
+      return qty > 0 && qty <= p.alertThreshold;
+    }).length;
+    const outOfStock = activeProducts.filter(p => {
+      const qty = selectedWarehouse
+        ? (p.warehouseQuantities?.find(w => w.warehouseId === selectedWarehouse)?.quantity ?? 0)
+        : p.currentStock;
+      return qty === 0;
+    }).length;
     const inStock = activeProducts.length - lowStock - outOfStock;
 
-    // Bénéfice estimé du stock : (prix vente - prix achat) × stock pour chaque produit
+    // Bénéfice estimé du stock : (prix vente - prix achat) × stock du lieu
     const estimatedProfit = activeProducts.reduce((sum, p) => {
-      const profit = ((p.retailPrice || 0) - (p.purchasePrice || 0)) * (p.currentStock || 0);
+      const qty = selectedWarehouse
+        ? (p.warehouseQuantities?.find(w => w.warehouseId === selectedWarehouse)?.quantity ?? 0)
+        : (p.currentStock || 0);
+      const profit = ((p.retailPrice || 0) - (p.purchasePrice || 0)) * qty;
       return sum + Math.max(0, profit);
     }, 0);
 
     return {
-      total: rawProducts.length,
+      total: statsBase.length,
+      totalInCompany: rawProducts.length,
       active: activeProducts.length,
       inStock,
       lowStock,
       outOfStock,
       estimatedProfit,
     };
-  }, [rawProducts]);
+  }, [statsBase, rawProducts, selectedWarehouse]);
 
   // Mettre à jour le filtre d'entrepôt dans le store Zustand
   useEffect(() => {
     useProductsStore.getState().setWarehouseFilter(selectedWarehouse);
   }, [selectedWarehouse]);
 
-  // Contexte boutique : l'employé est épinglé à sa boutique ; l'admin suit son contexte
+  // Contexte boutique : tout le monde suit le contexte du header
+  // (Global = tous les dépôts ; dépôt principal ou boutique = ce lieu uniquement)
   useEffect(() => {
-    if (!isAdminUser) {
-      setSelectedWarehouse(activeWarehouseId ?? null);
-    }
-  }, [isAdminUser, activeWarehouseId]);
+    setSelectedWarehouse(activeWarehouseId ?? null);
+  }, [activeWarehouseId]);
 
   const handleCreate = async (data: any) => {
     // Vérifier les doublons : même nom

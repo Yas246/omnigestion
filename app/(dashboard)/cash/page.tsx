@@ -28,6 +28,7 @@ import { CashMovementDialog } from '@/components/cash/CashMovementDialog';
 import { CashRegisterDialog } from '@/components/cash/CashRegisterDialog';
 import { useCashRegistersRealtime } from '@/lib/react-query/useCashRegistersRealtime';
 import { useCashMovementsRealtime } from '@/lib/react-query/useCashMovementsRealtime';
+import { useBoutiqueContext } from '@/lib/hooks/useBoutiqueContext';
 import { useInvoicesRealtime } from '@/lib/react-query/useInvoicesRealtime';
 import { useClientCredits } from '@/lib/hooks/useClientCredits';
 import { useCashRegistersStore } from '@/lib/stores/useCashRegistersStore';
@@ -45,7 +46,7 @@ export default function CashPage() {
   // NOUVEAUX hooks React Query + onSnapshot pour temps réel
   const { cashRegisters: allCashRegisters, isLoading: registersLoading } = useCashRegistersRealtime();
   const {
-    movements,
+    movements: allMovements,
     loadMore,
     hasMore: movementsHasMore,
     isLoading: movementsLoading,
@@ -67,15 +68,24 @@ export default function CashPage() {
 
   // Obtenir l'utilisateur connecté
   const { user, activeWarehouseId } = useAuth();
-  const isAdmin = user?.role === 'admin';
+  const { mainWarehouse } = useBoutiqueContext();
 
-  // Employé : uniquement la caisse de sa boutique ; admin : toutes les caisses
+  // Scoping par contexte du header : Global = toutes les caisses ;
+  // dépôt principal = caisse principale (sans warehouseId) ;
+  // boutique = caisse de la boutique. Employé = sa boutique (épinglé).
   const cashRegisters = useMemo(() => {
-    if (!isAdmin && activeWarehouseId) {
-      return allCashRegisters.filter((r) => r.warehouseId === activeWarehouseId);
+    if (!activeWarehouseId) return allCashRegisters;
+    if (mainWarehouse && activeWarehouseId === mainWarehouse.id) {
+      return allCashRegisters.filter((r) => !r.warehouseId);
     }
-    return allCashRegisters;
-  }, [allCashRegisters, isAdmin, activeWarehouseId]);
+    return allCashRegisters.filter((r) => r.warehouseId === activeWarehouseId);
+  }, [allCashRegisters, activeWarehouseId, mainWarehouse]);
+
+  // Mouvements limités aux caisses visibles dans le contexte
+  const movements = useMemo(() => {
+    const ids = new Set(cashRegisters.map((r) => r.id));
+    return allMovements.filter((m) => ids.has(m.cashRegisterId));
+  }, [allMovements, cashRegisters]);
 
   // État local UI seulement
   const [showMovementDialog, setShowMovementDialog] = useState(false);

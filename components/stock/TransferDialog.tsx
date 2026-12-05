@@ -182,7 +182,7 @@ export function TransferDialog({
               name="fromWarehouseId"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Dépôt source</FormLabel>
+                  <FormLabel>Boutique source</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl>
                       <SelectTrigger>
@@ -235,7 +235,7 @@ export function TransferDialog({
               name="toWarehouseId"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Dépôt destination</FormLabel>
+                  <FormLabel>Boutique destination</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl>
                       <SelectTrigger>

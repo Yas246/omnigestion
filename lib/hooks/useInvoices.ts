@@ -495,6 +495,12 @@ export function useInvoices() {
       if (currentWarehouse && !currentWarehouse.isActive) {
         throw new Error("Cette boutique est désactivée — demandez une réaffectation à l'administrateur");
       }
+      // Règle métier : le dépôt principal ne vend pas — il alimente les boutiques
+      if (!boutiques.some((b) => b.id === targetWarehouseId)) {
+        throw new Error(
+          'Les ventes se font depuis une boutique — transférez le stock puis vendez depuis la boutique'
+        );
+      }
 
       const result = await runTransaction(db, async (transaction) => {
         // 1. Valider les prix (anti-perte)
