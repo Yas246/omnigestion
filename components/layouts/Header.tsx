@@ -19,21 +19,27 @@ import {
   Settings,
   Menu,
   Building2,
+  Store,
+  LayoutGrid,
   Check,
   Bell,
 } from "lucide-react";
 import { useTestNotification } from "@/lib/hooks/useTestNotification";
+import { useBoutiqueContext } from "@/lib/hooks/useBoutiqueContext";
+import { warehouseLabel } from "@/lib/utils/boutique";
 
 interface HeaderProps {
   onMenuClick?: () => void;
 }
 
 export function Header({ onMenuClick }: HeaderProps) {
-  const { user, signOut, companies, currentCompany, switchCompany } = useAuth();
+  const { user, signOut, switchWarehouse, activeWarehouseId } = useAuth();
+  const { currentWarehouse, mainWarehouse, boutiques, isGlobalView } = useBoutiqueContext();
   const router = useRouter();
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [isSwitching, setIsSwitching] = useState(false);
   const { sendTestNotification, loading: testNotifLoading } = useTestNotification();
+  const isAdmin = user?.role === "admin";
 
   const handleSignOut = async () => {
     setIsSigningOut(true);
@@ -46,15 +52,16 @@ export function Header({ onMenuClick }: HeaderProps) {
     }
   };
 
-  const handleSwitchCompany = async (companyId: string) => {
-    if (companyId === currentCompany?.id || isSwitching) return;
+  const handleSwitchWarehouse = async (warehouseId: string | null) => {
+    const current = activeWarehouseId ?? null;
+    if ((warehouseId === current) || isSwitching) return;
 
     setIsSwitching(true);
     try {
-      await switchCompany(companyId);
-      window.location.reload(); // Recharger pour appliquer le changement
+      await switchWarehouse(warehouseId);
+      window.location.reload(); // Recharger pour appliquer le changement de contexte
     } catch (error) {
-      console.error("Erreur lors du changement d'entreprise:", error);
+      console.error("Erreur lors du changement de boutique:", error);
       setIsSwitching(false);
     }
   };
@@ -110,8 +117,20 @@ export function Header({ onMenuClick }: HeaderProps) {
             </Button>
           )}
 
-          {/* Sélecteur d'entreprise - admin uniquement avec plusieurs entreprises */}
-          {user?.role === "admin" && companies.length > 1 && currentCompany && (
+          {/* Contexte boutique : badge employé / sélecteur admin */}
+          {!isAdmin ? (
+            <div className="flex flex-col items-end shrink-0">
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Store className="h-4 w-4" />
+                <span>{currentWarehouse?.name ?? "Dépôt principal"}</span>
+              </div>
+              {!user?.warehouseId && (
+                <span className="text-xs text-amber-600 hidden sm:inline">
+                  Aucune boutique affectée — parlez-en à l&apos;administrateur.
+                </span>
+              )}
+            </div>
+          ) : (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -119,39 +138,58 @@ export function Header({ onMenuClick }: HeaderProps) {
                   className="gap-2 hover:border-primary/50 hover:bg-primary/5 transition-all"
                   disabled={isSwitching}
                 >
-                  <Building2 className="h-4 w-4" />
+                  {isGlobalView ? <LayoutGrid className="h-4 w-4" /> : <Store className="h-4 w-4" />}
                   <span className="hidden sm:inline">
-                    {currentCompany.name}
+                    {isGlobalView ? "Global (toutes)" : (currentWarehouse?.name ?? "Global (toutes)")}
                   </span>
                   <span className="sm:hidden">
-                    {currentCompany.name.slice(0, 15)}
-                    {currentCompany.name.length > 15 ? "..." : ""}
+                    {isGlobalView ? "Global" : (currentWarehouse?.name.slice(0, 15) ?? "Global")}
                   </span>
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
                 <DropdownMenuLabel>
                   <div className="flex flex-col space-y-1">
-                    <p className="text-sm font-medium">Entreprises</p>
+                    <p className="text-sm font-medium">Contexte de travail</p>
                     <p className="text-xs text-muted-foreground">
-                      Sélectionnez l&apos;entreprise à gérer
+                      Global, dépôt principal ou boutique
                     </p>
                   </div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                {companies.map((company) => (
+                <DropdownMenuItem
+                  onClick={() => handleSwitchWarehouse(null)}
+                  className="flex items-center justify-between hover:bg-primary/5"
+                >
+                  <div className="flex items-center gap-2">
+                    <LayoutGrid className="h-4 w-4 text-muted-foreground" />
+                    <span>Global (toutes)</span>
+                  </div>
+                  {isGlobalView && <Check className="h-4 w-4 text-primary" />}
+                </DropdownMenuItem>
+                {mainWarehouse && (
                   <DropdownMenuItem
-                    key={company.id}
-                    onClick={() => handleSwitchCompany(company.id)}
+                    onClick={() => handleSwitchWarehouse(mainWarehouse.id)}
                     className="flex items-center justify-between hover:bg-primary/5"
                   >
                     <div className="flex items-center gap-2">
                       <Building2 className="h-4 w-4 text-muted-foreground" />
-                      <span>{company.name}</span>
+                      <span>{warehouseLabel(mainWarehouse)}</span>
                     </div>
-                    {company.id === currentCompany.id && (
-                      <Check className="h-4 w-4 text-primary" />
-                    )}
+                    {activeWarehouseId === mainWarehouse.id && <Check className="h-4 w-4 text-primary" />}
+                  </DropdownMenuItem>
+                )}
+                {boutiques.map((boutique) => (
+                  <DropdownMenuItem
+                    key={boutique.id}
+                    onClick={() => handleSwitchWarehouse(boutique.id)}
+                    className="flex items-center justify-between hover:bg-primary/5"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Store className="h-4 w-4 text-muted-foreground" />
+                      <span>{boutique.name}</span>
+                    </div>
+                    {activeWarehouseId === boutique.id && <Check className="h-4 w-4 text-primary" />}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuContent>
