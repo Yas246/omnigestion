@@ -23,16 +23,9 @@ export default function SelectCompanyPage() {
       return;
     }
 
-    // Si l'utilisateur a une seule entreprise, aller directement au dashboard
-    if (!loading && companies.length === 1 && currentCompany) {
+    // Une seule entreprise dans ce déploiement : toujours aller au dashboard
+    if (!loading && user) {
       router.push("/dashboard");
-      return;
-    }
-
-    // Si pas d'entreprises du tout (ne devrait pas arriver), aller au dashboard
-    if (!loading && companies.length === 0) {
-      router.push("/dashboard");
-      return;
     }
   }, [loading, user, companies, currentCompany, router]);
 

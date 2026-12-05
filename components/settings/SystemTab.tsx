@@ -122,57 +122,6 @@ export function SystemTab({ settings, onSaved }: SystemTabProps) {
 
   return (
     <div className="space-y-6">
-      {/* Gestion des entreprises */}
-      {user?.role === 'admin' && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Mes entreprises</CardTitle>
-            <CardDescription>
-              Gérez vos entreprises. Basculer entre elles pour modifier leurs paramètres.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-3">
-              {companies.map((company) => (
-                <div
-                  key={company.id}
-                  className="flex items-center justify-between rounded-lg border p-4 hover:bg-accent transition-colors"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
-                      <Building2 className="h-5 w-5 text-primary" />
-                    </div>
-                    <div>
-                      <p className="font-medium">{company.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {company.businessSector === 'commerce' ? 'Commerce' : 'Commerce et services'} • {getCurrency(company.currency).label}
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    variant={company.id === user.currentCompanyId ? 'default' : 'outline'}
-                    size="sm"
-                    onClick={() => handleSwitchCompany(company.id)}
-                    disabled={company.id === user.currentCompanyId}
-                  >
-                    {company.id === user.currentCompanyId ? 'Actuelle' : 'Sélectionner'}
-                  </Button>
-                </div>
-              ))}
-            </div>
-
-            <Button
-              variant="outline"
-              className="w-full"
-              onClick={() => setIsCreateCompanyDialogOpen(true)}
-            >
-              <Plus className="mr-2 h-4 w-4" />
-              Créer une nouvelle entreprise
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-
       {/* Import / Export */}
       <Card>
         <CardHeader>
