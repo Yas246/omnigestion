@@ -23,7 +23,7 @@ interface ImportProductsModalProps {
 
 export function ImportProductsModal({ open, onOpenChange, onImportComplete }: ImportProductsModalProps) {
   const { user } = useAuth();
-  const { settings } = useSettings();
+  const { settings, warehouses } = useSettings();
   const [step, setStep] = useState<'upload' | 'preview' | 'importing' | 'result'>('upload');
   const [file, setFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -173,8 +173,9 @@ export function ImportProductsModal({ open, onOpenChange, onImportComplete }: Im
           const productId = doc(collection(db, COLLECTIONS.companyProducts(user.currentCompanyId))).id;
           const productRef = doc(db, COLLECTIONS.companyProducts(user.currentCompanyId), productId);
 
-          // Récupérer le dépôt par défaut depuis les settings
-          const defaultWarehouseId = settings?.stock?.defaultWarehouseId;
+          // Réception à l'import : le dépôt principal (hub de stock)
+          const defaultWarehouseId = warehouses?.find((w) => w.isMain || w.type === 'main')?.id
+            ?? settings?.stock?.defaultWarehouseId;
 
           const productData: Omit<Product, 'id'> = {
             companyId: user.currentCompanyId,
@@ -209,7 +210,7 @@ export function ImportProductsModal({ open, onOpenChange, onImportComplete }: Im
               productId: productId,
               quantities: [{
                 warehouseId: defaultWarehouseId,
-                warehouseName: defaultWarehouseId,
+                warehouseName: warehouses?.find((w) => w.id === defaultWarehouseId)?.name ?? 'Dépôt principal',
                 quantity: Number(parsedProduct.quantity) || 0,
               }],
               createdAt: Timestamp.now(),

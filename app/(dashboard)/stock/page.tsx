@@ -8,6 +8,7 @@ import { useStockMovements } from '@/lib/hooks/useStockMovements';
 import { useSettings } from '@/lib/hooks/useSettings';
 import { usePermissions } from '@/lib/hooks/usePermissions';
 import { useAuth } from '@/lib/auth-context';
+import { useBoutiqueContext } from '@/lib/hooks/useBoutiqueContext';
 import { PermissionGate } from '@/components/auth';
 import type { Product } from '@/types';
 import { getStockStatus } from '@/lib/utils/stock';
@@ -28,7 +29,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCurrency } from '@/lib/hooks/useCurrency';
 
 export default function StockPage() {
-  const { user } = useAuth();
+  const { user, activeWarehouseId } = useAuth();
+  const { mainWarehouse } = useBoutiqueContext();
+  const isAdminUser = user?.role === 'admin';
   const { format: formatAmount } = useCurrency();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -145,6 +148,13 @@ export default function StockPage() {
     useProductsStore.getState().setWarehouseFilter(selectedWarehouse);
   }, [selectedWarehouse]);
 
+  // Contexte boutique : l'employé est épinglé à sa boutique ; l'admin suit son contexte
+  useEffect(() => {
+    if (!isAdminUser) {
+      setSelectedWarehouse(activeWarehouseId ?? null);
+    }
+  }, [isAdminUser, activeWarehouseId]);
+
   const handleCreate = async (data: any) => {
     // Vérifier les doublons : même nom
     const normalizedName = data.name.trim().toLowerCase();
@@ -216,11 +226,12 @@ export default function StockPage() {
           });
 
           // Ajouter les dépôts pas encore dans les quantités existantes
+          const warehouseNameById = new Map((warehouses || []).map((w) => [w.id, w.name]));
           for (const alloc of stockAllocations) {
             if (!updatedQuantities.some((q: any) => q.warehouseId === alloc.warehouseId)) {
               updatedQuantities.push({
                 warehouseId: alloc.warehouseId,
-                warehouseName: alloc.warehouseId,
+                warehouseName: warehouseNameById.get(alloc.warehouseId) ?? alloc.warehouseId,
                 quantity: alloc.quantity,
               });
             }
@@ -244,10 +255,10 @@ export default function StockPage() {
           }
         });
       } else {
-        // Mode simple : diff sur le dépôt par défaut
+        // Mode simple : diff sur le dépôt principal (hub de stock)
         const oldStock = editingProduct.currentStock || 0;
         const newStock = currentStock || 0;
-        const primaryWarehouseId = settings?.stock?.defaultWarehouseId;
+        const primaryWarehouseId = mainWarehouse?.id ?? null;
         if (primaryWarehouseId) {
           if (newStock !== oldStock) {
             const diff = newStock - oldStock;
@@ -598,7 +609,7 @@ export default function StockPage() {
         onOpenChange={setIsDialogOpen}
         product={editingProduct}
         warehouses={warehouses}
-        defaultWarehouseId={settings?.stock?.defaultWarehouseId}
+        defaultWarehouseId={mainWarehouse?.id}
         onSubmit={editingProduct ? handleUpdate : handleCreate}
         isSubmitting={isSubmitting}
       />

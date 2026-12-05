@@ -125,6 +125,13 @@ export function useProducts() {
       const code = `PRD-${String(productCount + 1).padStart(3, '0')}`;
 
       const defaultWarehouseId = settings?.stock?.defaultWarehouseId || null;
+      // Nom réel des dépôts pour warehouse_quantities (bug historique : l'ID était stocké)
+      const warehousesSnap = await getDocs(
+        query(collection(db, COLLECTIONS.companyWarehouses(user.currentCompanyId)))
+      );
+      const warehouseById = new Map<string, string>(
+        warehousesSnap.docs.map((d) => [d.id, (d.data() as any).name ?? d.id])
+      );
 
       const status = getStockStatus(productData.currentStock, productData.alertThreshold);
 
@@ -153,7 +160,7 @@ export function useProducts() {
             productId,
             quantities: stockAllocations.map(a => ({
               warehouseId: a.warehouseId,
-              warehouseName: a.warehouseId,
+              warehouseName: warehouseById.get(a.warehouseId) ?? a.warehouseId,
               quantity: a.quantity,
             })),
             createdAt: serverTimestamp(),
@@ -172,7 +179,7 @@ export function useProducts() {
             productId,
             quantities: [{
               warehouseId: defaultWarehouseId,
-              warehouseName: defaultWarehouseId,
+              warehouseName: warehouseById.get(defaultWarehouseId) ?? defaultWarehouseId,
               quantity: productData.currentStock,
             }],
             createdAt: serverTimestamp(),

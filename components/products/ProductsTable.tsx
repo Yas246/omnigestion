@@ -214,10 +214,10 @@ export function ProductsTable({
               value={selectedWarehouse || "all"}
             >
               <SelectTrigger className="w-45">
-                <SelectValue placeholder="Tous les dépôts" />
+                <SelectValue placeholder="Toutes les boutiques" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Tous les dépôts</SelectItem>
+                <SelectItem value="all">Toutes les boutiques</SelectItem>
                 {warehouses.map((warehouse) => (
                   <SelectItem key={warehouse.id} value={warehouse.id}>
                     {warehouse.name}
