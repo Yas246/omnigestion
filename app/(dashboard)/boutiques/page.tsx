@@ -48,16 +48,13 @@ export default function BoutiquesPage() {
   });
 
   const handleSave = async (data: { name: string; code?: string; address?: string }) => {
-    try {
-      if (editingBoutique) {
-        await updateWarehouse(editingBoutique.id, data);
-        toast.success('Boutique mise à jour');
-      } else {
-        await createBoutique(data);
-        toast.success('Boutique créée — sa caisse a été créée automatiquement');
-      }
-    } catch (e: any) {
-      toast.error(e.message || 'Erreur lors de la sauvegarde');
+    // Laisse remonter l'erreur : le dialog reste ouvert et affiche le toast d'échec
+    if (editingBoutique) {
+      await updateWarehouse(editingBoutique.id, data);
+      toast.success('Boutique mise à jour');
+    } else {
+      await createBoutique(data);
+      toast.success('Boutique créée — sa caisse a été créée automatiquement');
     }
   };
 

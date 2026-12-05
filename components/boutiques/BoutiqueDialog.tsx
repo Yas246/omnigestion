@@ -39,6 +39,7 @@ export function BoutiqueDialog({ open, onOpenChange, boutique, onSave }: Boutiqu
       await onSave({ name: name.trim(), code: code.trim() || undefined, address: address.trim() || undefined });
       onOpenChange(false);
     } catch (e: any) {
+      console.error('[BoutiqueDialog] Erreur sauvegarde:', e);
       toast.error(e.message || 'Erreur lors de la sauvegarde');
     } finally {
       setSaving(false);

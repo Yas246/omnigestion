@@ -307,7 +307,9 @@ export function useSettings() {
       const whRef = doc(collection(db, `${basePath}/warehouses`));
       const crRef = doc(collection(db, `${basePath}/cash_registers`));
       transaction.set(whRef, {
-        ...data,
+        name: data.name,
+        code: data.code ?? null,
+        address: data.address ?? null,
         type: 'boutique',
         isMain: false,
         isActive: true,
