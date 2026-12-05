@@ -34,6 +34,8 @@ export interface User {
   companyIds: string[]; // Liste des entreprises accessibles
   currentCompanyId: string; // Entreprise actuellement sélectionnée
   permissions?: Permission[]; // Pour les employés avec permissions granulaires
+  warehouseId?: string; // Boutique de l'employé (admin : absent)
+  currentWarehouseId?: string | null; // Contexte boutique actif (admin) ; null = vue Global
   preferences?: UserPreferences; // Préférences personnelles de l'utilisateur
   fcmTokens?: FCMToken[]; // Tokens FCM pour les notifications push
   createdAt: Date;
@@ -225,6 +227,7 @@ export interface Warehouse {
   code?: string;
   address?: string;
   isMain: boolean;
+  type?: 'main' | 'boutique'; // absent = hérité : résoudre via resolveWarehouseType
 
   isActive: boolean;
 
@@ -290,6 +293,10 @@ export interface Invoice {
   discount: number;
   total: number;
 
+  // Boutique / dépôt de la vente
+  warehouseId?: string;
+  warehouseName?: string;
+
   // Paiement
   status: InvoiceStatus;
   paymentMethod?: PaymentMethod;
@@ -332,6 +339,7 @@ export interface CashRegister {
   name: string;
   code?: string;
   isMain: boolean;
+  warehouseId?: string; // absent = caisse principale
 
   isActive: boolean;
 
