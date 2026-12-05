@@ -14,11 +14,12 @@ import { InvoiceDialog } from '@/components/invoices/InvoiceDialog';
 import { InvoiceTable } from '@/components/invoices/InvoiceTable';
 import { InvoiceDetailDialog } from '@/components/invoices/InvoiceDetailDialog';
 import { StockTransferModal } from '@/components/sales/StockTransferModal';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { KpiCard, KpiCardHeader, KpiCardValue } from '@/components/ui/kpi-card';
-import { Plus, FileText, TrendingUp, DollarSign, AlertCircle, CloudOff, RefreshCw, Cloud, Calendar, X, Receipt } from 'lucide-react';
+import { Plus, FileText, TrendingUp, DollarSign, AlertCircle, CloudOff, RefreshCw, Cloud, Calendar, X, Receipt, AlertTriangle } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar as CalendarComponent } from '@/components/ui/calendar';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -74,9 +75,10 @@ export default function SalesPage() {
   } = useInvoicesHelpers();
 
   const { credits, payments } = useClientCreditsRealtime();
-  const { user } = useAuth();
+  const { user, activeWarehouseId } = useAuth();
   const { company, settings } = useSettings();
-  const { canCreateSale, canDeleteSale, canAccessModule, getFirstAccessiblePage } = usePermissions();
+  const { canCreateSale, canDeleteSale, canAccessModule, getFirstAccessiblePage, canTransferStock } = usePermissions();
+  const canSelfTransfer = canTransferStock();
   const router = useRouter();
 
   // Vérifier les permissions - rediriger si pas d'accès
@@ -94,6 +96,7 @@ export default function SalesPage() {
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [pendingInvoiceData, setPendingInvoiceData] = useState<any>(null);
   const [stockTransferProducts, setStockTransferProducts] = useState<any[]>([]);
+  const [stockShortage, setStockShortage] = useState<any[] | null>(null);
 
   // Effet pour la synchronisation automatique
   useEffect(() => {
@@ -116,12 +119,19 @@ export default function SalesPage() {
     setIsSubmitting(true);
 
     try {
-      // 1. Vérifier le stock avant création
-      const primaryWarehouseId = settings?.stock?.defaultWarehouseId;
-      const stockCheck = await checkStockBeforeInvoice(data.items, primaryWarehouseId);
+      // 1. Vérifier le stock du contexte de vente (payload > contexte actif)
+      const warehouseIdForSale = data.warehouseId ?? activeWarehouseId;
+      const stockCheck = await checkStockBeforeInvoice(data.items, warehouseIdForSale);
 
-      // 2. Si des produits nécessitent un transfert, afficher la modale
+      // 2. Si des produits nécessitent un transfert :
+      //    - avec stock:transfer → modale de transfert auto (comme avant)
+      //    - sans → vente BLOQUÉE avec l'info « où trouver » (spec D3/D11)
       if (stockCheck.productsNeedingTransfer.length > 0) {
+        if (!canSelfTransfer) {
+          setStockShortage(stockCheck.productsNeedingTransfer);
+          setIsSubmitting(false);
+          return;
+        }
         // Sauvegarder les données de la facture en attente
         setPendingInvoiceData(data);
         setStockTransferProducts(stockCheck.productsNeedingTransfer);
@@ -162,16 +172,22 @@ export default function SalesPage() {
   };
 
   const handleTransferConfirm = async (transfers: Array<{ productId: string; fromWarehouseId: string; quantity: number }>) => {
-    if (!settings?.stock?.defaultWarehouseId || !pendingInvoiceData) {
+    if (!pendingInvoiceData) {
       toast.error('Erreur de configuration');
+      return;
+    }
+
+    const warehouseIdForSale = pendingInvoiceData.warehouseId ?? activeWarehouseId;
+    if (!warehouseIdForSale) {
+      toast.error('Aucune boutique sélectionnée pour la vente');
       return;
     }
 
     setIsSubmitting(true);
 
     try {
-      // 1. Exécuter les transferts
-      await executeStockTransfers(transfers, settings.stock.defaultWarehouseId);
+      // 1. Exécuter les transferts vers le contexte de vente
+      await executeStockTransfers(transfers, warehouseIdForSale);
 
       // 2. Créer ou modifier la facture
       if (pendingInvoiceData.isUpdate && pendingInvoiceData.invoiceId) {
@@ -653,14 +669,38 @@ export default function SalesPage() {
         onPrint={handlePrintInvoice}
       />
 
-      {/* Modal de transfert de stock */}
-      <StockTransferModal
-        open={isTransferModalOpen}
-        onClose={handleTransferCancel}
-        products={stockTransferProducts}
-        onConfirm={handleTransferConfirm}
-        isLoading={isSubmitting}
-      />
+      {/* Rupture sans permission transfert : vente bloquée + info « où trouver » */}
+      {stockShortage && (
+        <Dialog open={!!stockShortage} onOpenChange={(o: boolean) => { if (!o) setStockShortage(null); }}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-destructive">
+                <AlertTriangle className="h-5 w-5" />
+                Stock boutique insuffisant
+              </DialogTitle>
+              <DialogDescription>
+                Demandez un transfert à l&apos;administrateur pour continuer la vente.
+              </DialogDescription>
+            </DialogHeader>
+            <ul className="list-disc pl-5 text-sm space-y-1">
+              {stockShortage.map((p) => {
+                const best = p.availableInOtherWarehouses?.[0];
+                return (
+                  <li key={p.productId}>
+                    <span className="font-medium">{p.productName}</span> : manque {p.missingQuantity}
+                    {best ? ` — dispo : ${best.availableQuantity} en ${best.warehouseName}` : ' — aucune autre boutique en stock'}
+                  </li>
+                );
+              })}
+            </ul>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setStockShortage(null)}>
+                Fermer
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }
