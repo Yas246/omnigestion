@@ -21,6 +21,7 @@ export async function POST(req: NextRequest) {
       position,
       role,
       permissions,
+      warehouseId,
       companyId,
     } = body;
 
@@ -28,6 +29,13 @@ export async function POST(req: NextRequest) {
     if (!email || !password || !firstName || !lastName || !phone || !position || !role || !companyId) {
       return NextResponse.json(
         { error: 'Tous les champs obligatoires doivent être remplis' },
+        { status: 400 }
+      );
+    }
+
+    if (role === 'employee' && !warehouseId) {
+      return NextResponse.json(
+        { error: "La boutique de l'employé est obligatoire" },
         { status: 400 }
       );
     }
@@ -73,6 +81,7 @@ export async function POST(req: NextRequest) {
       role,
       companyIds: [companyId],
       currentCompanyId: companyId,
+      warehouseId: warehouseId || null,
       permissions: role === 'admin' ? [] : permissions || [],
       createdAt: new Date(),
       updatedAt: new Date(),

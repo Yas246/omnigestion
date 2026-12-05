@@ -14,6 +14,7 @@ import { Switch } from '@/components/ui/switch';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Loader2, Plus, UserPlus, Shield, Trash2, Pencil, X } from 'lucide-react';
 import { useAuth } from '@/lib/hooks/useAuth';
+import { useBoutiqueContext } from '@/lib/hooks/useBoutiqueContext';
 import type { User } from '@/types';
 
 type Permission = {
@@ -107,6 +108,7 @@ const AVAILABLE_PERMISSIONS = [
 
 export function UsersTab() {
   const { user: currentUser } = useAuth();
+  const { boutiques } = useBoutiqueContext();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [users, setUsers] = useState<User[]>([]);
@@ -132,6 +134,7 @@ export function UsersTab() {
   const [position, setPosition] = useState('');
   const [role, setRole] = useState<'admin' | 'employee'>('employee');
   const [permissions, setPermissions] = useState<Permission[]>([]);
+  const [boutiqueId, setBoutiqueId] = useState<string>('');
 
   useEffect(() => {
     fetchUsers();
@@ -229,6 +232,11 @@ export function UsersTab() {
       return;
     }
 
+    if (role === 'employee' && !boutiqueId) {
+      toast.error('Veuillez affecter l\'employé à une boutique');
+      return;
+    }
+
     // Vérifier que l'utilisateur courant est admin
     if (currentUser?.role !== 'admin') {
       toast.error('Seuls les administrateurs peuvent gérer les utilisateurs');
@@ -255,6 +263,7 @@ export function UsersTab() {
             position,
             role,
             permissions,
+            warehouseId: boutiqueId,
           }),
         });
 
@@ -303,6 +312,7 @@ export function UsersTab() {
             position,
             role,
             permissions,
+            warehouseId: boutiqueId,
             companyId: currentUser?.currentCompanyId,
           }),
         });
@@ -337,6 +347,7 @@ export function UsersTab() {
     setPosition(user.position || '');
     setRole(user.role);
     setPermissions(user.permissions || []);
+    setBoutiqueId(user.warehouseId || '');
     setShowPasswordField(false);
     setIsDialogOpen(true);
   };
@@ -404,6 +415,7 @@ export function UsersTab() {
     setPosition('');
     setRole('employee');
     setPermissions([]);
+    setBoutiqueId('');
     setShowPasswordField(false);
   };
 
@@ -582,6 +594,26 @@ export function UsersTab() {
                           : 'Accès limité selon les permissions ci-dessous'}
                       </p>
                     </div>
+
+                    {/* Boutique de l'employé */}
+                    {role === 'employee' && (
+                      <div className="space-y-2">
+                        <Label htmlFor="boutique">Boutique *</Label>
+                        <Select value={boutiqueId} onValueChange={setBoutiqueId}>
+                          <SelectTrigger id="boutique">
+                            <SelectValue placeholder="Affecter à une boutique" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {boutiques.map((b) => (
+                              <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-xs text-muted-foreground">
+                          L'employé ne verra que le stock, les ventes et la caisse de sa boutique.
+                        </p>
+                      </div>
+                    )}
 
                     {/* Permissions granulaires pour employés */}
                     {role === 'employee' && (

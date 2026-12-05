@@ -20,6 +20,7 @@ export async function PUT(req: NextRequest) {
       position,
       role,
       permissions,
+      warehouseId,
     } = body;
 
     // Validation
@@ -81,6 +82,7 @@ export async function PUT(req: NextRequest) {
       phone,
       position,
       role,
+      warehouseId: warehouseId || null,
       permissions: role === 'admin' ? [] : permissions || [],
       updatedAt: new Date(),
     });
