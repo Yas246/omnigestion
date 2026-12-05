@@ -22,7 +22,9 @@ import {
 } from 'firebase/firestore';
 import { db, COLLECTIONS } from '@/lib/firebase';
 import { useAuth } from './useAuth';
+import { useBoutiqueContext } from './useBoutiqueContext';
 import { useSettings } from './useSettings';
+import { getActiveWarehouseId } from '@/lib/utils/boutique';
 import { offlineInvoices } from '@/lib/indexeddb/offline-invoices';
 import { invoiceSync, type SyncOptions } from '@/lib/services/invoice-sync';
 import { useCashRegistersStore } from '@/lib/stores/useCashRegistersStore';
@@ -54,6 +56,7 @@ export interface InvoiceCreateInput {
   saleDate?: Date; // Date de la vente (optionnel, défaut: aujourd'hui)
   dueDate?: Date;
   notes?: string;
+  warehouseId?: string; // figé pour offline/vue Global ; sinon contexte actif
   // Mobile Money
   mobileNumber?: string;
   // Paiement bancaire
@@ -63,7 +66,8 @@ export interface InvoiceCreateInput {
 }
 
 export function useInvoices() {
-  const { user, currentCompany } = useAuth();
+  const { user, currentCompany, activeWarehouseId } = useAuth();
+  const { currentWarehouse, mainWarehouse, boutiques } = useBoutiqueContext();
   const { settings } = useSettings();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [allInvoices, setAllInvoices] = useState<Invoice[]>([]);
@@ -199,7 +203,7 @@ export function useInvoices() {
    */
   const checkStockBeforeInvoice = async (
     items: InvoiceItem[],
-    primaryWarehouseId: string | undefined,
+    targetWarehouseId: string | undefined,
     oldItems?: InvoiceItem[]
   ): Promise<{
     canCreateInvoice: boolean;
@@ -242,7 +246,7 @@ export function useInvoices() {
       ...doc.data()
     } as Warehouse));
 
-    console.log(`[checkStockBeforeInvoice] Dépôt principal: ${primaryWarehouseId}`);
+    console.log(`[checkStockBeforeInvoice] Dépôt principal: ${targetWarehouseId}`);
     console.log(`[checkStockBeforeInvoice] ${warehouses.length} dépôts trouvés:`, warehouses.map(w => `${w.name} (${w.id})`).join(', '));
 
     // Construire le map des quantités anciennes si en mode modification
@@ -289,10 +293,10 @@ export function useInvoices() {
         quantities = warehouseQuantitiesDoc.data().quantities || [];
       }
 
-      const primaryEntry = quantities.find((q: any) => q.warehouseId === primaryWarehouseId);
+      const primaryEntry = quantities.find((q: any) => q.warehouseId === targetWarehouseId);
       let availableInPrimary = primaryEntry?.quantity || 0;
 
-      console.log(`[checkStockBeforeInvoice] Stock pour ${productName}: dépôt principal (${primaryWarehouseId}): ${availableInPrimary}, besoin de ${diff}`);
+      console.log(`[checkStockBeforeInvoice] Stock pour ${productName}: dépôt principal (${targetWarehouseId}): ${availableInPrimary}, besoin de ${diff}`);
 
       // Vérifier si le stock est insuffisant dans le dépôt principal pour le diff
       if (availableInPrimary < diff) {
@@ -306,7 +310,7 @@ export function useInvoices() {
         }> = [];
 
         for (const warehouse of warehouses) {
-          if (warehouse.id === primaryWarehouseId) continue;
+          if (warehouse.id === targetWarehouseId) continue;
 
           const entry = quantities.find((q: any) => q.warehouseId === warehouse.id);
           const availableQuantity = entry?.quantity || 0;
@@ -349,7 +353,7 @@ export function useInvoices() {
    */
   const executeStockTransfers = async (
     transfers: Array<{ productId: string; fromWarehouseId: string; quantity: number }>,
-    primaryWarehouseId: string
+    targetWarehouseId: string
   ): Promise<void> => {
     if (!user?.currentCompanyId) {
       throw new Error('Utilisateur non connecté');
@@ -383,7 +387,7 @@ export function useInvoices() {
         const newFromQuantity = fromQuantity - quantity;
 
         // 3. Calculer nouvelle quantité destination
-        const toEntry = quantities.find((q: any) => q.warehouseId === primaryWarehouseId);
+        const toEntry = quantities.find((q: any) => q.warehouseId === targetWarehouseId);
         const newToQuantity = (toEntry?.quantity || 0) + quantity;
 
         // Stock total (ne change pas pour un transfert)
@@ -394,7 +398,7 @@ export function useInvoices() {
           if (q.warehouseId === fromWarehouseId) {
             return { ...q, quantity: newFromQuantity };
           }
-          if (q.warehouseId === primaryWarehouseId) {
+          if (q.warehouseId === targetWarehouseId) {
             return { ...q, quantity: newToQuantity };
           }
           return q;
@@ -408,10 +412,10 @@ export function useInvoices() {
           });
         }
 
-        if (!updatedQuantities.some((q: any) => q.warehouseId === primaryWarehouseId)) {
+        if (!updatedQuantities.some((q: any) => q.warehouseId === targetWarehouseId)) {
           updatedQuantities.push({
-            warehouseId: primaryWarehouseId,
-            warehouseName: primaryWarehouseId,
+            warehouseId: targetWarehouseId,
+            warehouseName: targetWarehouseId,
             quantity: newToQuantity,
           });
         }
@@ -447,7 +451,7 @@ export function useInvoices() {
         transaction.set(toMovementRef, {
           companyId: user.currentCompanyId,
           productId,
-          warehouseId: primaryWarehouseId,
+          warehouseId: targetWarehouseId,
           type: 'transfer',
           quantity: quantity,
           reason: 'Transfert automatique pour vente',
@@ -459,7 +463,7 @@ export function useInvoices() {
           createdAt: new Date(),
         });
 
-        console.log(`[executeStockTransfers] Transféré ${quantity} unités de ${productId} de ${fromWarehouseId} vers ${primaryWarehouseId}`);
+        console.log(`[executeStockTransfers] Transféré ${quantity} unités de ${productId} de ${fromWarehouseId} vers ${targetWarehouseId}`);
       }
     });
 
@@ -483,6 +487,15 @@ export function useInvoices() {
     let cashRegisterId: string | null = null;
 
     try {
+      // Boutique cible : payload explicite (offline / vue Global) > contexte actif
+      const targetWarehouseId = data.warehouseId ?? getActiveWarehouseId(user);
+      if (!targetWarehouseId) {
+        throw new Error('Aucune boutique sélectionnée — choisissez un contexte de vente');
+      }
+      if (currentWarehouse && !currentWarehouse.isActive) {
+        throw new Error("Cette boutique est désactivée — demandez une réaffectation à l'administrateur");
+      }
+
       const result = await runTransaction(db, async (transaction) => {
         // 1. Valider les prix (anti-perte)
         for (const item of data.items) {
@@ -549,7 +562,6 @@ export function useInvoices() {
           const productData = productSnap.data();
 
           // Lire warehouse_quantities (source de vérité pour le stock)
-          const primaryWarehouseId = settings?.stock?.defaultWarehouseId;
           const warehouseQuantitiesRef = doc(
             db,
             `companies/${user.currentCompanyId}/warehouse_quantities`,
@@ -563,8 +575,8 @@ export function useInvoices() {
           }
 
           // Vérifier le stock dans le dépôt principal
-          if (primaryWarehouseId) {
-            const primaryEntry = quantities.find((q: any) => q.warehouseId === primaryWarehouseId);
+          if (targetWarehouseId) {
+            const primaryEntry = quantities.find((q: any) => q.warehouseId === targetWarehouseId);
             const availableInPrimary = primaryEntry?.quantity || 0;
 
             if (availableInPrimary < item.quantity) {
@@ -579,25 +591,25 @@ export function useInvoices() {
           let updatedQuantities = [...quantities];
           let currentPrimaryQuantity = 0;
           let newPrimaryQuantity = 0;
-          if (primaryWarehouseId) {
-            currentPrimaryQuantity = updatedQuantities.find((q: any) => q.warehouseId === primaryWarehouseId)?.quantity || 0;
+          if (targetWarehouseId) {
+            currentPrimaryQuantity = updatedQuantities.find((q: any) => q.warehouseId === targetWarehouseId)?.quantity || 0;
             newPrimaryQuantity = currentPrimaryQuantity - item.quantity;
 
             updatedQuantities = updatedQuantities.map((q: any) =>
-              q.warehouseId === primaryWarehouseId
+              q.warehouseId === targetWarehouseId
                 ? { ...q, quantity: newPrimaryQuantity }
                 : q
             );
 
-            if (!updatedQuantities.some((q: any) => q.warehouseId === primaryWarehouseId)) {
+            if (!updatedQuantities.some((q: any) => q.warehouseId === targetWarehouseId)) {
               updatedQuantities.push({
-                warehouseId: primaryWarehouseId,
-                warehouseName: primaryWarehouseId,
+                warehouseId: targetWarehouseId,
+                warehouseName: targetWarehouseId,
                 quantity: newPrimaryQuantity,
               });
             }
 
-            console.log(`[createInvoice] Déduit ${item.quantity} de ${item.productName} du dépôt principal (${primaryWarehouseId}): ${currentPrimaryQuantity} → ${newPrimaryQuantity}`);
+            console.log(`[createInvoice] Déduit ${item.quantity} de ${item.productName} du dépôt principal (${targetWarehouseId}): ${currentPrimaryQuantity} → ${newPrimaryQuantity}`);
           }
 
           // Calculer le stock total depuis warehouse_quantities (source de vérité)
@@ -632,7 +644,7 @@ export function useInvoices() {
           });
 
           // Mettre à jour warehouse_quantities
-          if (primaryWarehouseId) {
+          if (targetWarehouseId) {
             transaction.set(warehouseQuantitiesRef, {
               productId: item.productId,
               quantities: updatedQuantities,
@@ -646,7 +658,7 @@ export function useInvoices() {
           transaction.set(movementRef, {
             companyId: user.currentCompanyId,
             productId: item.productId,
-            warehouseId: primaryWarehouseId || productData.warehouseId,
+            warehouseId: targetWarehouseId || productData.warehouseId,
             type: 'out',
             quantity: -item.quantity,
             reason: `Vente facture ${invoiceNumber}`,
@@ -743,6 +755,10 @@ export function useInvoices() {
           createdAt: new Date(),
           updatedAt: new Date(),
         };
+
+        // Boutique de la vente (figée pour l'historique et les stats par boutique)
+        paymentData.warehouseId = targetWarehouseId;
+        paymentData.warehouseName = currentWarehouse?.name ?? 'Dépôt principal';
 
         // Ajouter les champs optionnels uniquement s'ils sont définis
         if (data.clientId) paymentData.clientId = data.clientId;
@@ -952,7 +968,7 @@ export function useInvoices() {
         console.log(`[updateInvoice] Nouveaux items:`, data.items.map((i: any) => `${i.productName} x${i.quantity} (${i.productId})`).join(', '));
 
         // 1A. Calculer le diff de stock par produit
-        const primaryWarehouseId = settings?.stock?.defaultWarehouseId;
+        const targetWarehouseId = oldInvoice.warehouseId ?? mainWarehouse?.id ?? null;
 
         // Construire un map des quantités par produit (anciens items)
         const oldQtyMap = new Map<string, number>();
@@ -992,17 +1008,17 @@ export function useInvoices() {
             quantities = whQtySnap.data().quantities || [];
           }
 
-          if (primaryWarehouseId) {
-            const currentQty = quantities.find((q: any) => q.warehouseId === primaryWarehouseId)?.quantity || 0;
+          if (targetWarehouseId) {
+            const currentQty = quantities.find((q: any) => q.warehouseId === targetWarehouseId)?.quantity || 0;
             const updatedQty = currentQty - diff;
             const totalStockBefore = quantities.reduce((sum: number, q: any) => sum + q.quantity, 0);
-            console.log(`[updateInvoice] → Stock ${primaryWarehouseId}: ${currentQty} → ${updatedQty} (${diff > 0 ? 'DÉDUCTION' : 'RESTAURATION'} de ${Math.abs(diff)})`);
+            console.log(`[updateInvoice] → Stock ${targetWarehouseId}: ${currentQty} → ${updatedQty} (${diff > 0 ? 'DÉDUCTION' : 'RESTAURATION'} de ${Math.abs(diff)})`);
 
             const updatedQuantities = quantities.map((q: any) =>
-              q.warehouseId === primaryWarehouseId ? { ...q, quantity: updatedQty } : q
+              q.warehouseId === targetWarehouseId ? { ...q, quantity: updatedQty } : q
             );
-            if (!updatedQuantities.some((q: any) => q.warehouseId === primaryWarehouseId)) {
-              updatedQuantities.push({ warehouseId: primaryWarehouseId, warehouseName: primaryWarehouseId, quantity: updatedQty });
+            if (!updatedQuantities.some((q: any) => q.warehouseId === targetWarehouseId)) {
+              updatedQuantities.push({ warehouseId: targetWarehouseId, warehouseName: targetWarehouseId, quantity: updatedQty });
             }
 
             transaction.set(whQtyRef, { quantities: updatedQuantities, updatedAt: serverTimestamp() }, { merge: true });
@@ -1032,7 +1048,7 @@ export function useInvoices() {
             if (diff > 0) {
               transaction.set(movementRef, {
                 companyId, productId,
-                warehouseId: primaryWarehouseId || 'boutique',
+                warehouseId: targetWarehouseId || 'boutique',
                 type: 'out', quantity: -diff,
                 reason: `Modification facture ${oldInvoice.invoiceNumber} (ajout)`,
                 referenceType: 'invoice_modification', referenceId: invoiceId,
@@ -1043,7 +1059,7 @@ export function useInvoices() {
             } else {
               transaction.set(movementRef, {
                 companyId, productId,
-                warehouseId: primaryWarehouseId || 'boutique',
+                warehouseId: targetWarehouseId || 'boutique',
                 type: 'in', quantity: Math.abs(diff),
                 reason: `Modification facture ${oldInvoice.invoiceNumber} (retrait)`,
                 referenceType: 'invoice_modification', referenceId: invoiceId,
@@ -1307,13 +1323,13 @@ export function useInvoices() {
           if (whQtySnap.exists()) {
             const whQtyData = whQtySnap.data();
             const quantities = whQtyData.quantities || [];
-            const primaryWarehouseId = settings?.stock?.defaultWarehouseId;
+            const targetWarehouseId = invoice.warehouseId ?? mainWarehouse?.id ?? null;
 
             const totalStockBefore = quantities.reduce((sum: number, e: any) => sum + e.quantity, 0);
 
             // Ajouter la quantité retirée au warehouse principal
             const updatedQuantities = quantities.map((e: any) => {
-              if (e.warehouseId === primaryWarehouseId) {
+              if (e.warehouseId === targetWarehouseId) {
                 return { ...e, quantity: e.quantity + item.quantity };
               }
               return e;
@@ -1339,7 +1355,7 @@ export function useInvoices() {
             transaction.set(movementRef, {
               companyId,
               productId: item.productId,
-              warehouseId: primaryWarehouseId || 'boutique',
+              warehouseId: targetWarehouseId || 'boutique',
               type: 'in',
               quantity: item.quantity,
               reason: `Annulation facture ${invoice.invoiceNumber}`,

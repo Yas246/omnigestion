@@ -34,9 +34,11 @@ import {
   FormMessage,
 } from '@/components/ui/form';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Label } from '@/components/ui/label';
 import { Loader2, Plus, Trash2, AlertTriangle, DollarSign, Receipt } from 'lucide-react';
 import { useDebounce } from '@/lib/hooks/useDebounce';
 import { useCurrency } from '@/lib/hooks/useCurrency';
+import { useBoutiqueContext } from '@/lib/hooks/useBoutiqueContext';
 
 interface InvoiceDialogProps {
   open: boolean;
@@ -89,6 +91,8 @@ export function InvoiceDialog({
   const { clients } = useClientsRealtime();
   const { settings } = useSettings();
   const { isAdmin } = usePermissions();
+  const { isGlobalView, boutiques, mainWarehouse } = useBoutiqueContext();
+  const [saleBoutiqueId, setSaleBoutiqueId] = useState<string>('');
   const [items, setItems] = useState<InvoiceItemInput[]>([]);
   const [selectedProductId, setSelectedProductId] = useState<string>('');
   const [productSearch, setProductSearch] = useState<string>('');
@@ -344,12 +348,19 @@ export function InvoiceDialog({
       setItems([]);
       setClientSearch('');
       setProductSearch('');
+      setSaleBoutiqueId('');
     }
   }, [editInvoice, open, form]);
 
   const handleSubmit = async (data: InvoiceFormData) => {
     if (items.length === 0) {
       toast.error('Ajoutez au moins un produit à la facture');
+      return;
+    }
+
+    // Vue Global : la boutique de la vente doit être choisie explicitement
+    if (isGlobalView && !isEditMode && !saleBoutiqueId) {
+      toast.error('Choisissez la boutique de la vente');
       return;
     }
 
@@ -367,6 +378,7 @@ export function InvoiceDialog({
       paidAmount: data.paymentMethod === 'credit' ? 0 : data.paidAmount,
       saleDate: data.saleDate,
       notes: data.notes,
+      warehouseId: saleBoutiqueId || undefined,
       mobileNumber: data.paymentMethod === 'mobile' ? data.mobileNumber : undefined,
       bankName: data.paymentMethod === 'bank' ? data.bankName : undefined,
       accountNumber: data.paymentMethod === 'bank' ? data.accountNumber : undefined,
@@ -402,6 +414,23 @@ export function InvoiceDialog({
             Créez une nouvelle facture de vente
           </DialogDescription>
         </DialogHeader>
+
+        {isGlobalView && !isEditMode && (
+          <div className="rounded-lg border border-primary/20 bg-primary/5 p-3">
+            <Label className="text-xs font-medium text-muted-foreground">Boutique de la vente</Label>
+            <Select value={saleBoutiqueId} onValueChange={setSaleBoutiqueId}>
+              <SelectTrigger className="mt-1 w-full">
+                <SelectValue placeholder="Choisir la boutique (ou le dépôt principal)" />
+              </SelectTrigger>
+              <SelectContent>
+                {mainWarehouse && <SelectItem value={mainWarehouse.id}>{mainWarehouse.name}</SelectItem>}
+                {boutiques.map((b) => (
+                  <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
 
         <Form {...form}>
           <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-6">

@@ -36,6 +36,7 @@ export interface CreateInvoiceData {
   notes?: string;
   saleDate?: Date;
   dueDate?: Date;
+  warehouseId?: string;
 }
 
 export interface UpdateInvoiceData {
@@ -93,6 +94,21 @@ export async function createInvoice(
   });
 
   try {
+    // Boutique cible : paramètre > dépôt principal (jamais de valeur fantôme)
+    let targetWarehouseId = data.warehouseId ?? null;
+    let warehouseName = 'Dépôt principal';
+    if (!targetWarehouseId) {
+      const mainSnap = await getDocs(
+        query(collection(db, `companies/${companyId}/warehouses`), where('isMain', '==', true), limit(1))
+      );
+      targetWarehouseId = mainSnap.empty ? null : mainSnap.docs[0].id;
+    }
+    if (!targetWarehouseId) {
+      throw new Error('Aucun dépôt disponible — créez le dépôt principal');
+    }
+    const whDoc = await getDoc(doc(db, `companies/${companyId}/warehouses`, targetWarehouseId));
+    if (whDoc.exists()) warehouseName = whDoc.data().name || warehouseName;
+
     const result = await runTransaction(db, async (transaction) => {
       // 1. Créer la facture
       const invoicesRef = collection(db, `companies/${companyId}/invoices`);
@@ -121,7 +137,6 @@ export async function createInvoice(
         const productData = productSnap.data();
 
         // Lire warehouse_quantities (source de vérité pour le stock)
-        const primaryWarehouseId = 'boutique';
 
         const warehouseQuantitiesRef = doc(
           db,
@@ -136,7 +151,7 @@ export async function createInvoice(
           quantities = warehouseQuantitiesDoc.data().quantities || [];
         }
 
-        const existingEntry = quantities.find((q: any) => q.warehouseId === primaryWarehouseId);
+        const existingEntry = quantities.find((q: any) => q.warehouseId === targetWarehouseId);
         const availableInPrimary = existingEntry?.quantity || 0;
 
         // Vérifier le stock dans le dépôt principal
@@ -150,15 +165,15 @@ export async function createInvoice(
         const newPrimaryStock = availableInPrimary - item.quantity;
 
         const updatedQuantities = quantities.map((q: any) =>
-          q.warehouseId === primaryWarehouseId
+          q.warehouseId === targetWarehouseId
             ? { ...q, quantity: newPrimaryStock }
             : q
         );
 
-        if (!updatedQuantities.some((q: any) => q.warehouseId === primaryWarehouseId)) {
+        if (!updatedQuantities.some((q: any) => q.warehouseId === targetWarehouseId)) {
           updatedQuantities.push({
-            warehouseId: primaryWarehouseId,
-            warehouseName: 'Boutique',
+            warehouseId: targetWarehouseId,
+            warehouseName: warehouseName,
             quantity: newPrimaryStock,
           });
         }
