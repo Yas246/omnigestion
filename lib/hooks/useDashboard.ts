@@ -46,7 +46,7 @@ export interface DashboardStats {
 }
 
 export function useDashboard(selectedDate?: Date) {
-  const { user } = useAuth();
+  const { user, activeWarehouseId } = useAuth();
   const queryClient = useQueryClient();
 
   // Données depuis le cache React Query (temps réel via onSnapshot)
@@ -79,7 +79,20 @@ export function useDashboard(selectedDate?: Date) {
     const endOfToday = endOfDay(today);
 
     // Factures actives (exclure annulées)
-    const activeInvoices = invoices.filter(inv => inv.status !== 'cancelled');
+    const allActiveInvoices = invoices.filter(inv => inv.status !== 'cancelled');
+
+    // Vue Global (admin sans contexte) ou ventilée sur la boutique du contexte.
+    // Les factures sans warehouseId (pré-boutiques / offline ancien) ne comptent qu'en Global.
+    const isGlobalView = user?.role === 'admin' && !activeWarehouseId;
+    const activeInvoices = isGlobalView
+      ? allActiveInvoices
+      : allActiveInvoices.filter(inv => inv.warehouseId === activeWarehouseId);
+
+    // Crédits ventilés via la facture liée (invoiceId ∈ factures scopées)
+    const scopedIds = new Set(activeInvoices.map(inv => inv.id));
+    const scopedCredits = isGlobalView
+      ? credits
+      : credits.filter((c: any) => scopedIds.has(c.invoiceId));
 
     // Factures du jour
     const todayInvoices = activeInvoices.filter(inv => {
@@ -88,7 +101,7 @@ export function useDashboard(selectedDate?: Date) {
     });
 
     // Crédits et paiements (embarqués dans les crédits)
-    const allCreditPayments = credits.flatMap((c: any) => (c.payments || []));
+    const allCreditPayments = scopedCredits.flatMap((c: any) => (c.payments || []));
     const todayCreditPaymentsTotal = allCreditPayments
       .filter((cp: any) => {
         const cpDate = cp.createdAt instanceof Date ? cp.createdAt : new Date(cp.createdAt);
@@ -104,7 +117,7 @@ export function useDashboard(selectedDate?: Date) {
     const todayInvoicesCount = todayInvoices.length;
 
     // Crédits actifs du jour
-    const activeCredits = credits
+    const activeCredits = scopedCredits
       .filter((c: any) => {
         if (c.status === 'paid' || c.status === 'cancelled') return false;
         const creditDate = c.createdAt instanceof Date ? c.createdAt : new Date(c.createdAt);
@@ -114,7 +127,7 @@ export function useDashboard(selectedDate?: Date) {
 
     // Bénéfice du jour
     const invoicePaymentsMap = buildInvoicePaymentsMap(
-      credits as ClientCredit[],
+      scopedCredits as ClientCredit[],
       allCreditPayments.map((cp: any) => ({ creditId: cp.creditId, amount: cp.amount, createdAt: cp.createdAt }))
     );
 
@@ -225,6 +238,7 @@ export function useDashboard(selectedDate?: Date) {
       lowStockProducts,
       outOfStockProducts,
       recentInvoices,
+      todayScopedInvoices: todayInvoices,
       topProducts,
       paymentDistribution,
       salesLast7Days,

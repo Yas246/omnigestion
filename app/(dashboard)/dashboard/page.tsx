@@ -21,6 +21,8 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { useDashboard } from "@/lib/hooks/useDashboard";
+import { useBoutiqueContext } from "@/lib/hooks/useBoutiqueContext";
+import { BoutiquesComparisonCard } from "@/components/dashboard/BoutiquesComparisonCard";
 import { usePermissions } from "@/lib/hooks/usePermissions";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
@@ -64,6 +66,7 @@ export default function DashboardPage() {
 
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(undefined);
   const { stats, loading, error } = useDashboard(selectedDate);
+  const { isGlobalView } = useBoutiqueContext();
   const { hasPermission, getFirstAccessiblePage } = usePermissions();
 
   // Vérifier les permissions et rediriger si nécessaire
@@ -228,6 +231,11 @@ export default function DashboardPage() {
           />
         </KpiCard>
       </div>
+
+      {/* Vue Global : comparatif par boutique */}
+      {isGlobalView && stats.todayScopedInvoices && (
+        <BoutiquesComparisonCard invoices={stats.todayScopedInvoices} />
+      )}
 
       {/* Alertes de stock */}
       {(stats.lowStockProducts > 0 || stats.outOfStockProducts > 0) && (
