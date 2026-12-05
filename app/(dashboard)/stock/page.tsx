@@ -571,9 +571,11 @@ export default function StockPage() {
         <CardContent>
           <ProductsTable
             products={filteredProducts}
-            warehouses={warehouses}
+            warehouses={[]}
+            displayWarehouseId={selectedWarehouse}
             loading={isLoading}
             // NOTE: Plus de pagination - onSnapshot synchronise tout automatiquement
+            // Le filtre par lieu est porté par le contexte du header (boutique/Global)
             onFilterByWarehouse={handleFilterByWarehouse}
             onEdit={handleEdit}
             onDelete={handleDelete}

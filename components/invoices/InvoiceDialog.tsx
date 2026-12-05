@@ -552,7 +552,7 @@ export function InvoiceDialog({
                               )}
                             </div>
                             <span className="text-xs text-muted-foreground">
-                              {product.currentStock} {product.unit} - {formatAmount(product.retailPrice)}
+                              {(product.warehouseQuantities?.find(w => w.warehouseId === saleWarehouseId)?.quantity ?? product.currentStock)} {product.unit} - {formatAmount(product.retailPrice)}
                             </span>
                           </div>
                         </div>

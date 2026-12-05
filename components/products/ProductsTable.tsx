@@ -42,6 +42,7 @@ import { useCurrency } from "@/lib/hooks/useCurrency";
 interface ProductsTableProps {
   products: Array<Product & { displayQuantity?: number }>;
   warehouses: Warehouse[];
+  displayWarehouseId?: string | null; // lieu du contexte header (affichage stock)
   loading?: boolean;
   hasMore?: boolean;
   onLoadMore?: () => void;
@@ -65,6 +66,7 @@ export function ProductsTable({
   hasMore = false,
   onLoadMore,
   onFilterByWarehouse,
+  displayWarehouseId,
   onEdit,
   onDelete,
   onTransfer,
@@ -310,7 +312,7 @@ export function ProductsTable({
                       {getDisplayStock(
                         product.id,
                         user?.currentCompanyId || "",
-                        selectedWarehouse,
+                        displayWarehouseId ?? selectedWarehouse,
                       )}
                       {product.unit && ` ${product.unit}`}
                     </span>
