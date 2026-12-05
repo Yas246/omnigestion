@@ -43,7 +43,7 @@ export default function CashPage() {
   const { format: formatAmount } = useCurrency();
 
   // NOUVEAUX hooks React Query + onSnapshot pour temps réel
-  const { cashRegisters, isLoading: registersLoading } = useCashRegistersRealtime();
+  const { cashRegisters: allCashRegisters, isLoading: registersLoading } = useCashRegistersRealtime();
   const {
     movements,
     loadMore,
@@ -66,7 +66,16 @@ export default function CashPage() {
   }, [canAccessModule, getFirstAccessiblePage, router]);
 
   // Obtenir l'utilisateur connecté
-  const { user } = useAuth();
+  const { user, activeWarehouseId } = useAuth();
+  const isAdmin = user?.role === 'admin';
+
+  // Employé : uniquement la caisse de sa boutique ; admin : toutes les caisses
+  const cashRegisters = useMemo(() => {
+    if (!isAdmin && activeWarehouseId) {
+      return allCashRegisters.filter((r) => r.warehouseId === activeWarehouseId);
+    }
+    return allCashRegisters;
+  }, [allCashRegisters, isAdmin, activeWarehouseId]);
 
   // État local UI seulement
   const [showMovementDialog, setShowMovementDialog] = useState(false);

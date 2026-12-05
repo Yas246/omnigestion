@@ -29,7 +29,7 @@ import { offlineInvoices } from '@/lib/indexeddb/offline-invoices';
 import { invoiceSync, type SyncOptions } from '@/lib/services/invoice-sync';
 import { useCashRegistersStore } from '@/lib/stores/useCashRegistersStore';
 import { getStockStatus, roundQty } from '@/lib/utils/stock';
-import { getMainCashRegisterId } from '@/lib/utils/cash-register';
+import { getMainCashRegisterId, getCashRegisterForContext } from '@/lib/utils/cash-register';
 import type { Invoice, InvoiceItem, Warehouse } from '@/types';
 
 const INVOICES_PER_PAGE = 50;
@@ -800,7 +800,7 @@ export function useInvoices() {
 
         // Créer un mouvement de caisse automatiquement pour tous les paiements
         if (data.paidAmount > 0) {
-          cashRegisterId = await getMainCashRegisterId(user.currentCompanyId);
+          cashRegisterId = await getCashRegisterForContext(user.currentCompanyId, targetWarehouseId);
 
           // Créer le mouvement si une caisse existe
           if (cashRegisterId) {
@@ -1074,7 +1074,7 @@ export function useInvoices() {
         // 1B. Reverser la caisse ancienne
         console.log(`[updateInvoice] 1B. Caisse: oldPaid=${oldInvoice.paidAmount}, newPaid=${data.paidAmount}`);
         if (oldInvoice.paidAmount > 0) {
-          const oldCashRegId = await getMainCashRegisterId(companyId);
+          const oldCashRegId = await getCashRegisterForContext(companyId, oldInvoice.warehouseId ?? null);
 
           if (oldCashRegId) {
             const cashMovementsRef = collection(db, COLLECTIONS.companyCashMovements(companyId));
@@ -1203,9 +1203,9 @@ export function useInvoices() {
           }
         }
 
-        // 2G. Mouvement de caisse
+        // 2G. Mouvement de caisse — caisse d'origine de la facture (boutique)
         if (data.paidAmount > 0) {
-          cashRegisterId = await getMainCashRegisterId(companyId);
+          cashRegisterId = await getCashRegisterForContext(companyId, oldInvoice.warehouseId ?? null);
 
           if (cashRegisterId) {
             const movementsRef = collection(db, COLLECTIONS.companyCashMovements(companyId));
@@ -1372,8 +1372,8 @@ export function useInvoices() {
 
         // 3. Reverser la caisse si un montant a été payé
         if (invoice.paidAmount > 0) {
-          // Trouver la caisse principale
-          const cashRegisterId = await getMainCashRegisterId(companyId);
+          // Caisse d'origine de la facture (boutique), sinon principale
+          const cashRegisterId = await getCashRegisterForContext(companyId, invoice.warehouseId ?? null);
 
           if (cashRegisterId) {
             // Créer un mouvement de caisse compensatoire (sortie)
@@ -1417,8 +1417,8 @@ export function useInvoices() {
             for (const paymentDoc of paymentsSnap.docs) {
               const paymentData = paymentDoc.data();
 
-              // Reverser le paiement dans la caisse
-              const payCashRegId = await getMainCashRegisterId(companyId);
+              // Reverser le paiement dans la caisse d'origine (boutique)
+              const payCashRegId = await getCashRegisterForContext(companyId, invoice.warehouseId ?? null);
 
               if (payCashRegId) {
                 const cashMovementsRef = collection(db, COLLECTIONS.companyCashMovements(companyId));

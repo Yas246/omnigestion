@@ -16,3 +16,23 @@ export async function getMainCashRegisterId(companyId: string): Promise<string |
 
   return null;
 }
+
+/**
+ * Caisse du contexte : boutique donnée → sa caisse (warehouseId) ;
+ * sinon (ou boutique sans caisse) → caisse principale.
+ */
+export async function getCashRegisterForContext(
+  companyId: string,
+  warehouseId: string | null
+): Promise<string | null> {
+  const cashRegistersRef = collection(db, COLLECTIONS.companyCashRegisters(companyId));
+
+  if (warehouseId) {
+    const snap = await getDocs(query(cashRegistersRef, where('warehouseId', '==', warehouseId)));
+    if (!snap.empty) {
+      return snap.docs[0].id;
+    }
+  }
+
+  return getMainCashRegisterId(companyId);
+}
