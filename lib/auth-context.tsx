@@ -14,6 +14,7 @@ import {
 import { doc, getDoc, setDoc, serverTimestamp, collection } from 'firebase/firestore';
 import { auth, db, isFirebaseConfigured } from './firebase';
 import type { User as AppUser, Company } from '@/types';
+import { getActiveWarehouseId } from '@/lib/utils/boutique';
 
 interface AuthContextType {
   user: (AppUser & { firebaseUser: User }) | null;
@@ -28,6 +29,8 @@ interface AuthContextType {
   switchCompany: (companyId: string) => Promise<void>;
   createCompany: (companyData: Omit<Company, 'id' | 'createdAt' | 'updatedAt'>) => Promise<void>;
   refreshUser: () => Promise<void>;
+  activeWarehouseId: string | null;
+  switchWarehouse: (id: string | null) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -260,6 +263,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const switchWarehouse = async (warehouseId: string | null) => {
+    if (!user || user.role !== 'admin') return; // employé épinglé à sa boutique
+    await setDoc(
+      doc(db, 'users', user.id),
+      { currentWarehouseId: warehouseId, updatedAt: serverTimestamp() },
+      { merge: true }
+    );
+    const fresh = await getDoc(doc(db, 'users', user.id));
+    if (fresh.exists()) {
+      setUser({ id: user.id, ...(fresh.data() as Omit<AppUser, 'id'>), firebaseUser: user.firebaseUser });
+    }
+  };
+
   const createCompany = async (companyData: Omit<Company, 'id' | 'createdAt' | 'updatedAt'>) => {
     if (!user || user.role !== 'admin') {
       throw new Error('Seuls les administrateurs peuvent créer des entreprises');
@@ -355,6 +371,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const activeWarehouseId = user ? getActiveWarehouseId(user) : null;
+
   return (
     <AuthContext.Provider
       value={{
@@ -370,6 +388,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         switchCompany,
         createCompany,
         refreshUser,
+        activeWarehouseId,
+        switchWarehouse,
       }}
     >
       {children}
