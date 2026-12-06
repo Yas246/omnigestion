@@ -166,9 +166,19 @@ export function InvoiceDialog({
     }
   }, [isWalkInCustomer, paymentMethod, form]);
 
+  // Boutique de la vente : en création, le choix (vue Global) ou le contexte du header ;
+  // en modification, celle de la facture (à défaut le dépôt principal pour les factures
+  // anciennes) — même règle que updateInvoice.
+  const isEditMode = !!editInvoice;
+  const saleWarehouseId =
+    saleBoutiqueId ||
+    editInvoice?.warehouseId ||
+    (isEditMode ? mainWarehouse?.id : null) ||
+    activeWarehouseId ||
+    null;
+
   // Filtrer les produits selon la recherche (min 3 caractères) + stock de la
   // boutique de vente : on ne voit que ce que la boutique peut vendre.
-  const saleWarehouseId = saleBoutiqueId || activeWarehouseId || null;
   const filteredProducts = products.filter(p => {
     // Ne filtrer que si la recherche est vide ou a minimum 3 caractères
     if (debouncedProductSearch.length > 0 && debouncedProductSearch.length < 3) {
@@ -307,9 +317,6 @@ export function InvoiceDialog({
   };
 
   const selectedProduct = products.find(p => p.id === selectedProductId);
-
-  // Mode édition
-  const isEditMode = !!editInvoice;
 
   // Pré-remplir le formulaire quand editInvoice change
   useEffect(() => {

@@ -289,14 +289,15 @@ export default function SalesPage() {
     setIsSubmitting(true);
 
     try {
-      // 1. Vérifier le stock avant modification — passer les anciens items pour le diff
-      const primaryWarehouseId = settings?.stock?.defaultWarehouseId;
+      // 1. Contrôle de stock du DIFF sur le lieu de la facture : sa boutique, ou le
+      //    dépôt principal pour les factures anciennes — même règle que updateInvoice
+      const warehouseIdForSale = editingInvoice?.warehouseId ?? mainWarehouse?.id ?? undefined;
       const oldItems = editingInvoice?.items;
-      const stockCheck = await checkStockBeforeInvoice(data.items, primaryWarehouseId, oldItems);
+      const stockCheck = await checkStockBeforeInvoice(data.items, warehouseIdForSale, oldItems);
 
       // 2. Si des produits nécessitent un transfert, afficher la modale
       if (stockCheck.productsNeedingTransfer.length > 0) {
-        setPendingInvoiceData({ ...data, invoiceId, isUpdate: true });
+        setPendingInvoiceData({ ...data, warehouseId: warehouseIdForSale, invoiceId, isUpdate: true });
         setStockTransferProducts(stockCheck.productsNeedingTransfer);
         setIsTransferModalOpen(true);
         setIsSubmitting(false);

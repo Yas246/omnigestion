@@ -587,7 +587,7 @@ export function useInvoices() {
 
             if (availableInPrimary < item.quantity) {
               throw new Error(
-                `Stock insuffisant dans le dépôt principal pour ${item.productName}: ${availableInPrimary} ${item.unit} disponibles (besoin de ${item.quantity})`
+                `Stock insuffisant dans la boutique pour ${item.productName}: ${availableInPrimary} ${item.unit} disponibles (besoin de ${item.quantity})`
               );
             }
           }
