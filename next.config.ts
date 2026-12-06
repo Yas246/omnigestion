@@ -1,4 +1,10 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
+
+// Turbopack déduit sinon un mauvais workspace root (un package-lock.json parasite
+// existe dans C:\Users\Administrator), ce qui casse la résolution du CSS (tw-animate-css).
+const projectRoot = path.dirname(fileURLToPath(import.meta.url));
 
 const securityHeaders = [
   // Protection contre le clickjacking
@@ -46,6 +52,9 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  turbopack: {
+    root: projectRoot,
+  },
   async headers() {
     return [
       {
