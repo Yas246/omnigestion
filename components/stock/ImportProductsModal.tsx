@@ -175,7 +175,9 @@ export function ImportProductsModal({ open, onOpenChange, onImportComplete }: Im
         ?? settings?.stock?.defaultWarehouseId;
       const defaultWarehouseName = warehouses?.find((w) => w.id === defaultWarehouseId)?.name ?? 'Dépôt principal';
 
-      // Codes-barres planifiés d'avance : générés en bloc, conflits détectés avant écriture
+      // Codes-barres planifiés d'avance : générés en bloc, conflits détectés avant écriture.
+      // plan* est indexé par POSITION dans rows (pas par l'index d'origine dans le fichier) :
+      // on rattache donc code et conflit à chaque ligne ici, avant la boucle d'écriture.
       const plan = await planBarcodes(
         companyId,
         rows.map(({ parsedProduct, index }) => ({
@@ -184,6 +186,11 @@ export function ImportProductsModal({ open, onOpenChange, onImportComplete }: Im
           barcode: parsedProduct.barcode,
         })),
       );
+      const rowsPlanifiees = rows.map((row, position) => ({
+        ...row,
+        barcodePlanifie: plan.barcodes[position],
+        conflit: plan.conflicts.find((item) => item.index === position),
+      }));
 
       // Écritures par lots (Firestore : 500 opérations au maximum par batch)
       let batch: WriteBatch = writeBatch(db);
@@ -195,11 +202,11 @@ export function ImportProductsModal({ open, onOpenChange, onImportComplete }: Im
         operationsInBatch = 0;
       };
 
-      for (const { parsedProduct, index } of rows) {
+      for (const { parsedProduct, index, barcodePlanifie, conflit } of rowsPlanifiees) {
         const productId = productIds[index];
         const productRef = doc(db, COLLECTIONS.companyProducts(companyId), productId);
-        const barcode = plan.barcodes[index];
-        const conflict = plan.conflicts.find((item) => item.index === index);
+        const barcode = barcodePlanifie;
+        const conflict = conflit;
 
         // Code en conflit : ligne en erreur, aucun doublon créé
         if (!barcode || conflict) {
