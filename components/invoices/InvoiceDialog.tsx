@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type KeyboardEvent } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
@@ -35,11 +35,15 @@ import {
 } from '@/components/ui/form';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
-import { Loader2, Plus, Trash2, AlertTriangle, DollarSign, Receipt } from 'lucide-react';
+import { Loader2, Plus, Trash2, AlertTriangle, DollarSign, Receipt, Camera } from 'lucide-react';
 import { useDebounce } from '@/lib/hooks/useDebounce';
 import { useCurrency } from '@/lib/hooks/useCurrency';
 import { useBoutiqueContext } from '@/lib/hooks/useBoutiqueContext';
 import { useAuth } from '@/lib/auth-context';
+import { CameraScanner } from '@/components/barcode/CameraScanner';
+import { ScanSessionList, type ScanLine } from '@/components/barcode/ScanSessionList';
+import { findProductByBarcode, isDuplicateScan, isScannerBurst, type ScanSource } from '@/lib/utils/barcode';
+import { playBeep, unlockAudio } from '@/lib/utils/beep';
 
 interface InvoiceDialogProps {
   open: boolean;
@@ -101,6 +105,14 @@ export function InvoiceDialog({
   const [showProductDropdown, setShowProductDropdown] = useState(false);
   const [clientSearch, setClientSearch] = useState<string>('');
   const [showClientDropdown, setShowClientDropdown] = useState(false);
+
+  // Session de scan : produits reconnus (caméra, lecteur USB, frappe manuelle),
+  // vérifiables avant ajout à la vente
+  const [scanLines, setScanLines] = useState<ScanLine[]>([]);
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [lastScan, setLastScan] = useState<{ code: string; at: number } | null>(null);
+  const [flashProductId, setFlashProductId] = useState<string | null>(null);
+  const scanKeyTimesRef = useRef<number[]>([]);
 
   // Ref pour détecter les clics en dehors du dropdown de produits
   const productDropdownRef = useRef<HTMLDivElement>(null);
@@ -177,6 +189,14 @@ export function InvoiceDialog({
     activeWarehouseId ||
     null;
 
+  const stockInSaleBoutique = (productId: string) =>
+    products.find((p) => p.id === productId)?.warehouseQuantities?.find(w => w.warehouseId === saleWarehouseId)?.quantity ?? 0;
+
+  // Vue Global : changer de boutique de vente vide la session (stock à revérifier)
+  useEffect(() => {
+    setScanLines([]);
+  }, [saleBoutiqueId]);
+
   // Filtrer les produits selon la recherche (min 3 caractères) + stock de la
   // boutique de vente : on ne voit que ce que la boutique peut vendre.
   const filteredProducts = products.filter(p => {
@@ -249,6 +269,127 @@ export function InvoiceDialog({
       };
       setItems([...items, newItem]);
     }
+  };
+
+  const mergeScanLines = () => {
+    for (const line of scanLines) {
+      const product = products.find((p) => p.id === line.productId);
+      const stock = stockInSaleBoutique(line.productId);
+      const inCart = items
+        .filter((item) => item.productId === line.productId)
+        .reduce((sum, item) => sum + item.quantity, 0);
+      if (!product || inCart + line.qty > stock) {
+        toast.error('Stock insuffisant pour « ' + (product?.name ?? 'un produit') + ' » (disponible : ' + stock + ')');
+        return;
+      }
+    }
+
+    const next = [...items];
+    for (const line of scanLines) {
+      const product = products.find((p) => p.id === line.productId)!;
+      const index = next.findIndex((item) => item.productId === line.productId);
+      if (index >= 0) {
+        const quantity = next[index].quantity + line.qty;
+        const item = { ...next[index], quantity };
+        // Même règle de prix gros que la saisie manuelle
+        if (quantity >= product.wholesaleThreshold && !item.isWholesale) {
+          item.isWholesale = true;
+          item.unitPrice = product.wholesalePrice;
+        }
+        next[index] = item;
+      } else {
+        const isWholesale = line.qty >= product.wholesaleThreshold;
+        next.push({
+          productId: product.id,
+          productName: product.name,
+          productCode: product.code,
+          quantity: line.qty,
+          unit: product.unit || 'pièce',
+          unitPrice: isWholesale ? product.wholesalePrice : product.retailPrice,
+          purchasePrice: product.purchasePrice,
+          isWholesale,
+        });
+      }
+    }
+
+    const count = scanLines.reduce((sum, line) => sum + line.qty, 0);
+    setItems(next);
+    setScanLines([]);
+    toast.success(count + ' article(s) ajouté(s) à la vente');
+  };
+
+  // Entrée dans le champ scan : un lecteur code-barres termine toujours par Entrée.
+  // Ce champ ne soumet jamais la facture.
+  const handleScanKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const value = productSearch.trim();
+      if (!value) return;
+      const burst = isScannerBurst(scanKeyTimesRef.current, performance.now());
+      scanKeyTimesRef.current = [];
+      handleBarcodeDetected(value, burst ? 'wedge' : 'manual');
+      if (burst || !!findProductByBarcode(products, value)) {
+        setProductSearch('');
+        setShowProductDropdown(false);
+      }
+    } else if (event.key.length === 1) {
+      const now = performance.now();
+      scanKeyTimesRef.current = [...scanKeyTimesRef.current.filter((time) => now - time < 2000), now];
+    }
+  };
+
+  // Un code-barres reconnu (caméra, lecteur USB ou frappe manuelle) arrive dans la
+  // liste de session ; rien n'est ajouté à la vente avant « Ajouter à la vente ».
+  const handleBarcodeDetected = (rawCode: string, source: ScanSource) => {
+    const code = rawCode.trim();
+    if (!code) return;
+
+    const now = performance.now();
+    if (isDuplicateScan(lastScan, code, now, source)) {
+      return;
+    }
+    setLastScan({ code, at: now });
+
+    const product = findProductByBarcode(products, code);
+    if (!product) {
+      if (source !== 'manual') {
+        playBeep('error');
+        toast.error('Aucun produit avec ce code-barres');
+      }
+      return;
+    }
+    if (!product.isActive) {
+      playBeep('error');
+      toast.error('« ' + product.name + ' » est inactif');
+      return;
+    }
+    if (!saleWarehouseId) {
+      playBeep('error');
+      toast.error("Choisissez d'abord la boutique de la vente");
+      return;
+    }
+
+    const stock = stockInSaleBoutique(product.id);
+    const staged = scanLines.find((line) => line.productId === product.id)?.qty ?? 0;
+    if (stock <= 0) {
+      playBeep('error');
+      toast.error('« ' + product.name + ' » n\'est pas en stock dans cette boutique — demandez un transfert à l\'administrateur');
+      return;
+    }
+    if (staged + 1 > stock) {
+      playBeep('error');
+      toast.warning('Stock disponible atteint pour « ' + product.name + ' » (' + stock + ')');
+      return;
+    }
+
+    setScanLines((previous) =>
+      previous.some((line) => line.productId === product.id)
+        ? previous.map((line) => (line.productId === product.id ? { ...line, qty: line.qty + 1 } : line))
+        : [...previous, { productId: product.id, qty: 1 }],
+    );
+    setFlashProductId(product.id);
+    window.setTimeout(() => setFlashProductId(null), 500);
+    playBeep('success');
   };
 
   // Supprimer un produit de la facture
@@ -359,6 +500,9 @@ export function InvoiceDialog({
       setItems([]);
       setClientSearch('');
       setProductSearch('');
+      setScanLines([]);
+      setIsCameraOpen(false);
+      setLastScan(null);
       setSaleBoutiqueId('');
     }
   }, [editInvoice, open, form]);
@@ -533,10 +677,12 @@ export function InvoiceDialog({
               <div className="flex gap-2">
                 <div className="relative flex-1" ref={productDropdownRef}>
                   <Input
-                    placeholder="Rechercher un produit par nom ou code..."
+                    placeholder="Scanner, taper un code-barres ou rechercher un produit…"
                     value={productSearch}
                     onChange={(e) => setProductSearch(e.target.value)}
                     onFocus={() => setShowProductDropdown(true)}
+                    onKeyDown={handleScanKeyDown}
+                    onPointerDown={unlockAudio}
                   />
                   {showProductDropdown && filteredProducts.length > 0 && (
                     <div className="absolute z-10 w-full mt-1 bg-background border rounded-md shadow-lg max-h-96 overflow-y-auto">
@@ -581,7 +727,45 @@ export function InvoiceDialog({
                 >
                   <Plus className="h-4 w-4" />
                 </Button>
+                <Button
+                  type="button"
+                  variant={isCameraOpen ? 'default' : 'outline'}
+                  onClick={() => { unlockAudio(); setIsCameraOpen((open) => !open); }}
+                  title="Scanner avec la caméra du téléphone ou de l'ordinateur"
+                  aria-pressed={isCameraOpen}
+                >
+                  <Camera className="h-4 w-4" />
+                  <span className="hidden sm:inline">Scanner</span>
+                </Button>
               </div>
+
+              {isCameraOpen && (
+                <CameraScanner
+                  onDetected={(code) => handleBarcodeDetected(code, 'camera')}
+                  onClose={() => setIsCameraOpen(false)}
+                  hint="Scannez vos articles, vérifiez la liste, puis ajoutez-les à la vente"
+                />
+              )}
+
+              {scanLines.length > 0 && (
+                <ScanSessionList
+                  lines={scanLines}
+                  products={products}
+                  stockOf={stockInSaleBoutique}
+                  formatAmount={formatAmount}
+                  highlightProductId={flashProductId}
+                  onChangeQty={(productId, qty) =>
+                    setScanLines((previous) =>
+                      previous.map((line) => (line.productId === productId ? { ...line, qty } : line)),
+                    )
+                  }
+                  onRemove={(productId) =>
+                    setScanLines((previous) => previous.filter((line) => line.productId !== productId))
+                  }
+                  onClear={() => setScanLines([])}
+                  onMerge={mergeScanLines}
+                />
+              )}
             </div>
 
             {/* Liste des produits */}
