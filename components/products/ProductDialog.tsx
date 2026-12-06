@@ -40,7 +40,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Loader2, Plus, X, Check, AlertCircle } from "lucide-react";
+import { Loader2, Plus, X, Check, AlertCircle, RefreshCw } from "lucide-react";
+import { useAuth } from "@/lib/auth-context";
+import { BarcodeSvg } from "@/components/barcode/BarcodeSvg";
+import { buildInternalBarcode, companyBarcodePrefix } from "@/lib/utils/barcode";
+import { reserveBarcodeNumbers } from "@/lib/services/barcode-service";
 
 interface StockAllocation {
   warehouseId: string;
@@ -75,11 +79,15 @@ export function ProductDialog({
     [],
   );
 
+  const { user } = useAuth();
+  const [isGeneratingBarcode, setIsGeneratingBarcode] = useState(false);
+
   const form = useForm<ProductFormData>({
     resolver: zodResolver(productSchema),
     defaultValues: {
       name: "",
       description: "",
+      barcode: "",
       purchasePrice: 0,
       retailPrice: 0,
       wholesalePrice: 0,
@@ -97,6 +105,7 @@ export function ProductDialog({
       form.reset({
         name: product.name || "",
         description: product.description || "",
+        barcode: product.barcode || "",
         purchasePrice: product.purchasePrice || 0,
         retailPrice: product.retailPrice || 0,
         wholesalePrice: product.wholesalePrice || 0,
@@ -112,6 +121,7 @@ export function ProductDialog({
       form.reset({
         name: "",
         description: "",
+        barcode: "",
         purchasePrice: 0,
         retailPrice: 0,
         wholesalePrice: 0,
@@ -125,6 +135,39 @@ export function ProductDialog({
       setStockAllocations([]);
     }
   }, [product, form, open]);
+
+  // Création : pré-remplit un code généré (modifiable). Si la réservation échoue,
+  // le champ reste vide et le code sera généré à l'enregistrement.
+  useEffect(() => {
+    if (!open || product || !user?.currentCompanyId) return;
+    if (form.getValues("barcode")) return;
+    let cancelled = false;
+    const companyId = user.currentCompanyId;
+    reserveBarcodeNumbers(companyId, 1)
+      .then((start) => {
+        if (!cancelled) {
+          form.setValue("barcode", buildInternalBarcode(companyBarcodePrefix(companyId), start));
+        }
+      })
+      .catch((error) => console.warn("[ProductDialog] Code-barres non pré-rempli :", error));
+    return () => {
+      cancelled = true;
+    };
+  }, [open, product, user?.currentCompanyId, form]);
+
+  const handleGenerateBarcode = async () => {
+    const companyId = user?.currentCompanyId;
+    if (!companyId) return;
+    setIsGeneratingBarcode(true);
+    try {
+      const start = await reserveBarcodeNumbers(companyId, 1);
+      form.setValue("barcode", buildInternalBarcode(companyBarcodePrefix(companyId), start));
+    } catch (error: any) {
+      toast.error(error?.message || "Impossible de générer un code-barres");
+    } finally {
+      setIsGeneratingBarcode(false);
+    }
+  };
 
   const currentStock = form.watch("currentStock");
   const totalAllocated = stockAllocations.reduce(
@@ -253,6 +296,36 @@ export function ProductDialog({
                 )}
               />
             </div>
+
+              <FormField
+                control={form.control}
+                name="barcode"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Code-barres</FormLabel>
+                    <div className="flex gap-2">
+                      <FormControl>
+                        <Input placeholder="Laissez vide : code généré automatiquement" {...field} />
+                      </FormControl>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleGenerateBarcode}
+                        disabled={isGeneratingBarcode}
+                      >
+                        <RefreshCw className="mr-2 h-4 w-4" />
+                        Générer
+                      </Button>
+                    </div>
+                    <FormDescription>
+                      Imprimé sur les étiquettes et lu par le scan. Unique dans l&apos;entreprise.
+                    </FormDescription>
+                    {field.value && <BarcodeSvg value={field.value} className="h-10 w-48" />}
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
 
             {/* Prix */}
             <div className="space-y-4">

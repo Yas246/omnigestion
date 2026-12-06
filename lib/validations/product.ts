@@ -23,6 +23,7 @@ export const PRODUCT_UNITS = [
 export const productSchema = z.object({
   name: z.string().min(2, 'Le nom doit contenir au moins 2 caractères'),
   description: z.string().optional(),
+  barcode: z.string().trim().max(64, 'Le code-barres ne peut pas dépasser 64 caractères').optional(),
   purchasePrice: z.number().min(0, 'Le prix d\'achat doit être positif'),
   retailPrice: z.number().min(0, 'Le prix de vente doit être positif'),
   wholesalePrice: z.number().min(0, 'Le prix de gros doit être positif'),

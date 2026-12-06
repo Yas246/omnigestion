@@ -218,8 +218,12 @@ export default function StockPage() {
         throw new Error('No company selected');
       }
 
-      // Séparer les champs stock des champs produit
-      const { currentStock, stockAllocations, ...productData } = data;
+      // Séparer les champs stock et code-barres des champs produit
+      const { currentStock, stockAllocations, barcode, ...productData } = data;
+
+      // Code-barres d'abord : un conflit arrête la sauvegarde avant toute écriture de stock
+      const { updateProductBarcode } = await import('@/lib/services/barcode-service');
+      await updateProductBarcode(currentCompanyId, editingProduct.id, barcode);
 
       // 1. Mettre à jour warehouse_quantities
       const { doc: firestoreDoc, serverTimestamp: fsServerTimestamp, runTransaction: fsRunTransaction, getDoc: fsGetDoc } = await import('firebase/firestore');

@@ -1,12 +1,10 @@
-import { db } from '@/lib/firebase';
+import { db, COLLECTIONS } from '@/lib/firebase';
 import {
   collection,
   doc,
   getDoc,
   getDocs,
-  addDoc,
   updateDoc,
-  deleteDoc,
   query,
   where,
   orderBy,
@@ -18,6 +16,8 @@ import {
   getDocsFromCache,
 } from 'firebase/firestore';
 import type { Product } from '@/types';
+import { assignBarcodeInTransaction } from '@/lib/services/barcode-service';
+import { barcodeDocId, normalizeBarcode } from '@/lib/utils/barcode';
 
 /**
  * Types pour la création et mise à jour de produits
@@ -25,6 +25,7 @@ import type { Product } from '@/types';
 export interface CreateProductData {
   name: string;
   code?: string;
+  barcode?: string;
   description?: string;
   category?: string;
   price: number;
@@ -87,13 +88,24 @@ export async function createProduct(
   companyId: string,
   data: CreateProductData
 ): Promise<Product> {
-  const productsRef = collection(db, `companies/${companyId}/products`);
-  const { stockAllocations, warehouseQuantities, ...productData } = data;
-  const docRef = await addDoc(productsRef, {
-    ...productData,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-    deletedAt: null,
+  const { stockAllocations, warehouseQuantities, barcode, ...productData } = data;
+  // Produit + code-barres + index d'unicité en UNE transaction
+  const docRef = doc(collection(db, `companies/${companyId}/products`));
+  await runTransaction(db, async (transaction) => {
+    const assignedBarcode = await assignBarcodeInTransaction(
+      transaction,
+      companyId,
+      docRef.id,
+      productData.name,
+      barcode,
+    );
+    transaction.set(docRef, {
+      ...productData,
+      barcode: assignedBarcode,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      deletedAt: null,
+    });
   });
 
   const productId = docRef.id;
@@ -361,15 +373,24 @@ export async function updateProduct(
 }
 
 /**
- * DELETE - Supprimer un produit (soft delete)
+ * DELETE - Supprimer un produit (soft delete) et libère son code-barres
  */
 export async function deleteProduct(companyId: string, productId: string): Promise<void> {
   const productRef = doc(db, `companies/${companyId}/products`, productId);
 
   console.log('[deleteProduct] Soft delete produit', { productId });
 
-  await updateDoc(productRef, {
-    deletedAt: serverTimestamp(),
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(productRef);
+    if (!snapshot.exists()) return;
+
+    transaction.update(productRef, { deletedAt: serverTimestamp() });
+
+    // Le code-barres devient réutilisable par un autre produit
+    const barcode = normalizeBarcode(snapshot.data().barcode);
+    if (barcode) {
+      transaction.delete(doc(db, COLLECTIONS.companyBarcodeIndex(companyId), barcodeDocId(barcode)));
+    }
   });
 
   console.log('[deleteProduct] Produit supprimé', { productId });
