@@ -61,12 +61,22 @@ export async function seedCompanyDefaults(
     const crRef = doc(collection(db, registersPath));
     opts.trx.set(whRef, mainWarehouseData);
     opts.trx.set(crRef, mainCashRegisterData);
-    opts.trx.set(doc(db, `companies/${companyId}/settings/config`), settingsData, { merge: true });
+    // Le stock saisi en mode simple doit savoir où se ranger : le dépôt principal
+    // est la destination par défaut de createProduct (settings.stock.defaultWarehouseId).
+    opts.trx.set(
+      doc(db, `companies/${companyId}/settings/config`),
+      { ...settingsData, stock: { ...settingsData.stock, defaultWarehouseId: whRef.id } },
+      { merge: true },
+    );
     return { mainWarehouseId: whRef.id, mainCashRegisterId: crRef.id };
   }
 
   const whRef = await addDoc(collection(db, warehousesPath), mainWarehouseData);
   const crRef = await addDoc(collection(db, registersPath), mainCashRegisterData);
-  await setDoc(doc(db, `companies/${companyId}/settings/config`), settingsData, { merge: true });
+  await setDoc(
+    doc(db, `companies/${companyId}/settings/config`),
+    { ...settingsData, stock: { ...settingsData.stock, defaultWarehouseId: whRef.id } },
+    { merge: true },
+  );
   return { mainWarehouseId: whRef.id, mainCashRegisterId: crRef.id };
 }
