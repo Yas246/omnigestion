@@ -20,6 +20,7 @@ import { LossDialog } from '@/components/stock/LossDialog';
 import { StockMovementsTable } from '@/components/stock/StockMovementsTable';
 import { ProductMovementHistoryDialog } from '@/components/stock/ProductMovementHistoryDialog';
 import { ImportProductsModal } from '@/components/stock/ImportProductsModal';
+import { MissingBarcodesBanner } from '@/components/barcode/MissingBarcodesBanner';
 import { ExportProductsButton } from '@/components/stock/ExportProductsButton';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -480,6 +481,10 @@ export default function StockPage() {
           </PermissionGate>
         </div>
       </div>
+
+      {user?.currentCompanyId && (
+        <MissingBarcodesBanner companyId={user.currentCompanyId} products={rawProducts} />
+      )}
 
       {/* Statistiques */}
       <div className="grid gap-4 md:grid-cols-5">

@@ -10,6 +10,7 @@ import {
   runTransaction,
   serverTimestamp,
   where,
+  writeBatch,
   type Transaction,
   type WriteBatch,
 } from 'firebase/firestore';
@@ -242,4 +243,55 @@ export function addBarcodeIndexToBatch(
     productName,
     createdAt: serverTimestamp(),
   });
+}
+
+/**
+ * Attribue un code-barres à chaque produit qui n'en a pas (« Générer les codes manquants »).
+ * Réserve un bloc de numéros, puis écrit produits et index par lots.
+ */
+export async function generateMissingBarcodes(
+  companyId: string,
+  products: Array<{ id: string; name: string; barcode?: string }>,
+  onProgress?: (done: number, total: number) => void,
+): Promise<{ updated: number; conflicts: number }> {
+  const missing = products.filter((product) => !normalizeBarcode(product.barcode));
+  if (missing.length === 0) return { updated: 0, conflicts: 0 };
+
+  const plan = await planBarcodes(
+    companyId,
+    missing.map((product) => ({ productId: product.id, productName: product.name })),
+  );
+
+  let batch: WriteBatch = writeBatch(db);
+  let operations = 0;
+  const flush = async () => {
+    if (operations === 0) return;
+    await batch.commit();
+    batch = writeBatch(db);
+    operations = 0;
+  };
+
+  let updated = 0;
+  let conflicts = 0;
+  for (let index = 0; index < missing.length; index++) {
+    const product = missing[index];
+    const barcode = plan.barcodes[index];
+    if (!barcode) {
+      conflicts++;
+      continue;
+    }
+    batch.update(doc(db, COLLECTIONS.companyProducts(companyId), product.id), {
+      barcode,
+      updatedAt: serverTimestamp(),
+    });
+    addBarcodeIndexToBatch(batch, companyId, product.id, product.name, barcode);
+    operations += 2;
+    updated++;
+    if (operations >= 480) {
+      await flush();
+      onProgress?.(index + 1, missing.length);
+    }
+  }
+  await flush();
+  return { updated, conflicts };
 }
