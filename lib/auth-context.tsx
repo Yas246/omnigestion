@@ -192,20 +192,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const companyRef = doc(collection(db, 'companies'));
       const companyId = companyRef.id;
 
-      // Créer l'entreprise
-      await setDoc(companyRef, {
-        name: companyName,
-        businessSector: businessSector,
-        currency: 'XOF',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-
-      // Sème les défauts : dépôt principal + caisse principale + settings
-      const { seedCompanyDefaults } = await import('@/lib/services/company-setup');
-      await seedCompanyDefaults(companyId);
-
-      // Créer le document utilisateur
+      // Créer le document utilisateur EN PREMIER : les règles Firestore exigent
+      // belongsToCompany() (doc utilisateur listant l'entreprise) pour écrire dans
+      // les sous-collections de l'entreprise — le seed qui suit en dépend.
       const userRef = doc(db, 'users', userCredential.user.uid);
       await setDoc(userRef, {
         email: email,
@@ -220,6 +209,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+
+      // Créer l'entreprise
+      await setDoc(companyRef, {
+        name: companyName,
+        businessSector: businessSector,
+        currency: 'XOF',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      // Sème les défauts : dépôt principal + caisse principale + settings
+      const { seedCompanyDefaults } = await import('@/lib/services/company-setup');
+      await seedCompanyDefaults(companyId);
     } catch (err: any) {
       console.error('Erreur d\'inscription:', err);
       const errorMessage = err.code === 'auth/email-already-in-use'
