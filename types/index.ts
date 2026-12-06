@@ -151,7 +151,8 @@ export interface Product {
   companyId: string;
 
   name: string;
-  code?: string; // Code produit / barcode
+  code?: string; // Référence interne du produit
+  barcode?: string; // Code-barres (Code 128 interne généré ou code saisi/importé) — unique par entreprise
   category?: string;
   description?: string;
 

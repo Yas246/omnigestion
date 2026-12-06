@@ -79,6 +79,8 @@ export const COLLECTIONS = {
   companyAuditLog: (companyId: string) => `companies/${companyId}/audit_log`,
   companyDailyStats: (companyId: string) => `companies/${companyId}/daily_stats`,
   companySettings: (companyId: string) => `companies/${companyId}/settings`,
+  companyBarcodeIndex: (companyId: string) => `companies/${companyId}/barcode_index`,
+  companyBarcodeCounter: (companyId: string) => `companies/${companyId}/settings/barcode`,
 } as const;
 
 // Sous-collections des entités
