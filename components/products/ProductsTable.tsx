@@ -56,6 +56,10 @@ interface ProductsTableProps {
     status: "all" | "ok" | "low" | "out" | "inactive",
   ) => void;
   onViewHistory?: (product: Product) => void;
+  focusBarcode?: string | null; // produit ciblé par un scan : affiché seul
+  onFocusBarcode?: (barcode: string | null) => void;
+  /** Entrée = code-barres d'un lecteur : résolution sur TOUT le catalogue (côté page). */
+  onLookupBarcode?: (code: string) => void;
   totalLoaded?: number; // Nombre total de produits chargés depuis Firestore
 }
 
@@ -74,6 +78,9 @@ export function ProductsTable({
   onRecordLoss,
   onFilterByStatus,
   onViewHistory,
+  focusBarcode = null,
+  onFocusBarcode,
+  onLookupBarcode,
   totalLoaded = 0,
 }: ProductsTableProps) {
   const [searchTerm, setSearchTerm] = useState("");
@@ -91,9 +98,16 @@ export function ProductsTable({
   // Hook pour obtenir le stock d'affichage (avec filtre entrepôt)
   const { getDisplayStock } = useProductDisplayStock();
 
+  // Produit scanné : affiché seul, quel que soit le statut ou la recherche
+  const focusedProduct = focusBarcode ? products.find((p) => p.barcode === focusBarcode) : undefined;
+
   // Filtrer les produits par recherche et statut (côté client)
   // IMPORTANT: Utiliser useMemo pour éviter les boucles infinies de re-render
   const filteredProducts = useMemo(() => {
+    // Produit scanné : affiché seul, quel que soit le statut ou la recherche
+    if (focusBarcode) {
+      return products.filter((p) => p.barcode === focusBarcode);
+    }
     let filtered = products;
 
     // Filtre par statut
@@ -123,12 +137,13 @@ export function ProductsTable({
         (p) =>
           p.name.toLowerCase().includes(searchLower) ||
           (p.code && p.code.toLowerCase().includes(searchLower)) ||
+          (p.barcode && p.barcode.toLowerCase().includes(searchLower)) ||
           (p.category && p.category.toLowerCase().includes(searchLower)),
       );
     }
 
     return filtered;
-  }, [products, selectedStatus, searchTerm]); // Dépendances correctes
+  }, [products, selectedStatus, searchTerm, focusBarcode]); // Dépendances correctes
 
   const handleSearchChange = (value: string) => {
     setSearchTerm(value);
@@ -195,6 +210,12 @@ export function ProductsTable({
             placeholder="Rechercher par nom, code... (min. 3 caractères)"
             value={searchTerm}
             onChange={(e) => handleSearchChange(e.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter') return;
+              // Un lecteur code-barres termine par Entrée : viser le produit correspondant
+              event.preventDefault();
+              onLookupBarcode?.(event.currentTarget.value);
+            }}
             className="pl-9 pr-10"
           />
           {searchTerm && (
@@ -246,6 +267,23 @@ export function ProductsTable({
           </Select>
         </div>
       </div>
+
+      {focusedProduct && (
+        <div
+          className="flex items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm"
+          data-testid="scan-focus-banner"
+        >
+          <span>
+            Produit scanné : <span className="font-medium">{focusedProduct.name}</span>
+            {focusedProduct.barcode && (
+              <span className="ml-2 text-xs text-muted-foreground">{focusedProduct.barcode}</span>
+            )}
+          </span>
+          <Button variant="outline" size="sm" onClick={() => onFocusBarcode?.(null)}>
+            Afficher tout
+          </Button>
+        </div>
+      )}
 
       {/* Tableau */}
       <div className="rounded-md border">

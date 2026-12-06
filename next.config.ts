@@ -47,7 +47,7 @@ const securityHeaders = [
   // Permissions Policy
   {
     key: "Permissions-Policy",
-    value: "camera=(), microphone=(), geolocation=()",
+    value: "camera=(self), microphone=(), geolocation=()",
   },
 ];
 
@@ -55,6 +55,7 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: projectRoot,
   },
+  // camera=(self) : requis par le scan de codes-barres. microphone et geolocation restent interdits.
   async headers() {
     return [
       {

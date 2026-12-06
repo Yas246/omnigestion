@@ -21,11 +21,14 @@ import { StockMovementsTable } from '@/components/stock/StockMovementsTable';
 import { ProductMovementHistoryDialog } from '@/components/stock/ProductMovementHistoryDialog';
 import { ImportProductsModal } from '@/components/stock/ImportProductsModal';
 import { MissingBarcodesBanner } from '@/components/barcode/MissingBarcodesBanner';
+import { BarcodeScannerDialog } from '@/components/barcode/BarcodeScannerDialog';
+import { findProductByBarcode } from '@/lib/utils/barcode';
 import { ExportProductsButton } from '@/components/stock/ExportProductsButton';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { KpiCard, KpiCardHeader, KpiCardValue } from '@/components/ui/kpi-card';
-import { Plus, Package, AlertTriangle, Upload, RefreshCw, DollarSign } from 'lucide-react';
+import { Plus, Package, AlertTriangle, Upload, RefreshCw, DollarSign, ScanBarcode } from 'lucide-react';
+import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCurrency } from '@/lib/hooks/useCurrency';
 
@@ -45,8 +48,14 @@ export default function StockPage() {
   // Écouter les changements de filtres dans le store Zustand
   const filters = useProductsStore(state => state.filters);
 
+  // Recherche rapide par scan : le produit scanné est affiché seul, quel que soit le filtre du contexte
+  const [focusBarcode, setFocusBarcode] = useState<string | null>(null);
+
   // Filtrer les produits localement avec useMemo (maintenant filters est dans les dépendances)
   const filteredProducts = useMemo(() => {
+    if (focusBarcode) {
+      return rawProducts.filter(p => p.barcode === focusBarcode);
+    }
     let filtered = rawProducts;
 
     // Filtrer par entrepôt
@@ -80,7 +89,7 @@ export default function StockPage() {
     }
 
     return filtered;
-  }, [rawProducts, filters]); // ✅ Maintenant filters est dans les dépendances !
+  }, [rawProducts, filters, focusBarcode]); // ✅ Maintenant filters est dans les dépendances !
 
   const { warehouses, settings } = useSettings();
   const { canCreateProduct, canAccessModule, getFirstAccessiblePage } = usePermissions();
@@ -349,6 +358,28 @@ export default function StockPage() {
     setIsDialogOpen(true);
   };
 
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
+
+  const handleScanDetected = (code: string) => {
+    const product = findProductByBarcode(rawProducts, code);
+    if (!product) {
+      toast.error('Aucun produit avec ce code-barres');
+      return;
+    }
+    setFocusBarcode(product.barcode ?? null);
+    setIsScannerOpen(false);
+    toast.success('Produit trouvé : ' + product.name);
+  };
+
+  // Entrée dans la recherche du tableau = code de lecteur : résolu sur TOUT le catalogue
+  const handleLookupBarcode = (code: string) => {
+    const product = findProductByBarcode(rawProducts, code.trim());
+    if (product) {
+      setFocusBarcode(product.barcode ?? null);
+      toast.success('Produit trouvé : ' + product.name);
+    }
+  };
+
   const handleOpenTransferDialog = (product: Product) => {
     setTransferringProduct(product);
     setIsTransferDialogOpen(true);
@@ -565,6 +596,10 @@ export default function StockPage() {
               </CardDescription>
             </div>
             <div className="flex gap-2">
+              <Button variant="outline" onClick={() => setIsScannerOpen(true)}>
+                <ScanBarcode className="mr-2 h-4 w-4" />
+                Scanner
+              </Button>
               <PermissionGate module="stock" action="create">
                 <Button variant="outline" onClick={() => setIsImportModalOpen(true)}>
                   <Upload className="mr-2 h-4 w-4" />
@@ -582,6 +617,9 @@ export default function StockPage() {
             products={filteredProducts}
             warehouses={[]}
             displayWarehouseId={selectedWarehouse}
+            focusBarcode={focusBarcode}
+            onFocusBarcode={setFocusBarcode}
+            onLookupBarcode={handleLookupBarcode}
             loading={isLoading}
             // NOTE: Plus de pagination - onSnapshot synchronise tout automatiquement
             // Le filtre par lieu est porté par le contexte du header (boutique/Global)
@@ -681,6 +719,14 @@ export default function StockPage() {
           isRecording={isRecordingLoss}
         />
       )}
+
+      {/* Scan caméra : recherche rapide d'un produit */}
+      <BarcodeScannerDialog
+        open={isScannerOpen}
+        onOpenChange={setIsScannerOpen}
+        onDetected={handleScanDetected}
+        description="Le scan filtre la liste sur le produit reconnu. Il ne déclenche aucune opération."
+      />
 
       {/* Modal d'import de produits */}
       <ImportProductsModal
