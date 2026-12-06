@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,6 +28,17 @@ export function BoutiqueDialog({ open, onOpenChange, boutique, onSave }: Boutiqu
   const [code, setCode] = useState(boutique?.code ?? '');
   const [address, setAddress] = useState(boutique?.address ?? '');
   const [saving, setSaving] = useState(false);
+
+  // Réinitialiser les champs à CHAQUE ouverture : le composant reste monté entre deux
+  // ouvertures, et des valeurs résiduelles (ex. de la création précédente) seraient
+  // sinon soumises sur la boutique éditée.
+  useEffect(() => {
+    if (open) {
+      setName(boutique?.name ?? '');
+      setCode(boutique?.code ?? '');
+      setAddress(boutique?.address ?? '');
+    }
+  }, [open, boutique]);
 
   const handleSubmit = async () => {
     if (!name.trim()) {
