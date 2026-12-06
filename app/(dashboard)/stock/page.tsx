@@ -23,6 +23,7 @@ import { ImportProductsModal } from '@/components/stock/ImportProductsModal';
 import { MissingBarcodesBanner } from '@/components/barcode/MissingBarcodesBanner';
 import { BarcodeScannerDialog } from '@/components/barcode/BarcodeScannerDialog';
 import { findProductByBarcode } from '@/lib/utils/barcode';
+import { encodeLabelItems } from '@/lib/utils/labels';
 import { ExportProductsButton } from '@/components/stock/ExportProductsButton';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -371,6 +372,15 @@ export default function StockPage() {
     toast.success('Produit trouvé : ' + product.name);
   };
 
+  const handlePrintLabels = (product: Product) => {
+    if (!product.barcode) {
+      toast.error("Ce produit n'a pas encore de code-barres");
+      return;
+    }
+    // 1 étiquette demandée → la feuille est remplie au maximum
+    window.open('/print/labels?items=' + encodeLabelItems([{ productId: product.id, quantity: 1 }]), '_blank');
+  };
+
   // Entrée dans la recherche du tableau = code de lecteur : résolu sur TOUT le catalogue
   const handleLookupBarcode = (code: string) => {
     const product = findProductByBarcode(rawProducts, code.trim());
@@ -620,6 +630,7 @@ export default function StockPage() {
             focusBarcode={focusBarcode}
             onFocusBarcode={setFocusBarcode}
             onLookupBarcode={handleLookupBarcode}
+            onPrintLabels={handlePrintLabels}
             loading={isLoading}
             // NOTE: Plus de pagination - onSnapshot synchronise tout automatiquement
             // Le filtre par lieu est porté par le contexte du header (boutique/Global)

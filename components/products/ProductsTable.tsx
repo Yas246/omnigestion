@@ -34,6 +34,7 @@ import {
   XCircle,
   X,
   History,
+  Tags,
 } from "lucide-react";
 import { PermissionGate } from "@/components/auth";
 import { useDebounce } from "@/lib/hooks/useDebounce";
@@ -56,6 +57,7 @@ interface ProductsTableProps {
     status: "all" | "ok" | "low" | "out" | "inactive",
   ) => void;
   onViewHistory?: (product: Product) => void;
+  onPrintLabels?: (product: Product) => void;
   focusBarcode?: string | null; // produit ciblé par un scan : affiché seul
   onFocusBarcode?: (barcode: string | null) => void;
   /** Entrée = code-barres d'un lecteur : résolution sur TOUT le catalogue (côté page). */
@@ -78,6 +80,7 @@ export function ProductsTable({
   onRecordLoss,
   onFilterByStatus,
   onViewHistory,
+  onPrintLabels,
   focusBarcode = null,
   onFocusBarcode,
   onLookupBarcode,
@@ -417,6 +420,17 @@ export function ProductsTable({
                           title="Historique des mouvements"
                         >
                           <History className="h-4 w-4" />
+                        </Button>
+                      )}
+                      {onPrintLabels && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => onPrintLabels(product)}
+                          title="Imprimer des étiquettes code-barres"
+                          aria-label={'Imprimer des étiquettes pour ' + product.name}
+                        >
+                          <Tags className="h-4 w-4" />
                         </Button>
                       )}
                       <PermissionGate module="stock" action="delete">

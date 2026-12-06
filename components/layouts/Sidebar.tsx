@@ -15,12 +15,14 @@ import {
   CreditCard,
   TrendingUp,
   Store,
+  Tags,
 } from "lucide-react";
 
 const allNavigation = [
   { name: "Tableau de bord", href: "/", icon: LayoutDashboard, module: "dashboard" },
   { name: "Ventes", href: "/sales", icon: ShoppingCart, module: "sales" },
   { name: "Stock", href: "/stock", icon: Package, module: "stock" },
+  { name: "Étiquettes", href: "/labels", icon: Tags, module: "stock" },
   { name: "Caisse", href: "/cash", icon: Wallet, module: "cash" },
   { name: "Crédits Clients", href: "/credits/clients", icon: CreditCard, module: "credits" },
   { name: "Fournisseurs", href: "/suppliers", icon: User, module: "suppliers" },
