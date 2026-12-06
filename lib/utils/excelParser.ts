@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { normalizeBarcode } from '@/lib/utils/barcode';
 
 export interface ParsedProduct {
   name: string;
@@ -10,6 +11,7 @@ export interface ParsedProduct {
   alertThreshold: number;
   category?: string;
   unit: string;
+  barcode?: string;
   rowNumber: number;
   errors: string[];
   warnings: string[];
@@ -87,6 +89,7 @@ export async function parseProductFile(file: File): Promise<ImportResult> {
         const alertThresholdColIndex = findColumnIndex(headers, ['seuil d\'alerte', 'seuilalerte', 'alert threshold', 'seuil alerte', 'seuilAlerte', 'seuil']);
         const categoryColIndex = findColumnIndex(headers, ['catégorie', 'categorie', 'category', 'famille']);
         const unitColIndex = findColumnIndex(headers, ['unité', 'unite', 'unit', 'u']);
+        const barcodeColIndex = findColumnIndex(headers, ['code-barres', 'code barres', 'codebarres', 'code barre', 'code a barres', 'barcode', 'ean', 'ean13']);
 
         // Vérifications
         if (nameColIndex === -1) {
@@ -279,6 +282,18 @@ export async function parseProductFile(file: File): Promise<ImportResult> {
             warnings.push('Colonne Unité introuvable, valeur par défaut: Pièce');
           }
 
+          // Extraire le code-barres (optionnel : vide → généré à l'import)
+          let barcode: string | undefined = undefined;
+          if (barcodeColIndex !== -1) {
+            const barcodeValue = row[barcodeColIndex];
+            if (barcodeValue !== undefined && barcodeValue !== null && barcodeValue.toString().trim() !== '') {
+              barcode = normalizeBarcode(barcodeValue.toString());
+              if (!barcode) {
+                errors.push('Code-barres invalide');
+              }
+            }
+          }
+
           // Ajouter le produit si pas d'erreurs bloquantes
           if (errors.length === 0) {
             parsedProducts.push({
@@ -291,6 +306,7 @@ export async function parseProductFile(file: File): Promise<ImportResult> {
               alertThreshold,
               category,
               unit,
+              barcode,
               rowNumber,
               errors,
               warnings,

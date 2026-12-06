@@ -141,3 +141,105 @@ export async function updateProductBarcode(
     return assigned;
   });
 }
+
+/** Index existant de chaque code : Map(code → entrée) (lectures par lots de 10). */
+async function getBarcodeOwners(companyId: string, barcodes: string[]): Promise<Map<string, BarcodeIndexEntry>> {
+  const owners = new Map<string, BarcodeIndexEntry>();
+  const unique = Array.from(new Set(barcodes));
+  for (let i = 0; i < unique.length; i += 10) {
+    const chunk = unique.slice(i, i + 10);
+    const snapshot = await getDocs(
+      query(
+        collection(db, COLLECTIONS.companyBarcodeIndex(companyId)),
+        where('__name__', 'in', chunk.map((code) => barcodeDocId(code))),
+      ),
+    );
+    for (const document of snapshot.docs) {
+      owners.set(decodeURIComponent(document.id), document.data() as BarcodeIndexEntry);
+    }
+  }
+  return owners;
+}
+
+export interface BarcodePlanInput {
+  productId: string;
+  productName: string;
+  /** Code fourni (saisi ou importé) ; vide → code généré. */
+  barcode?: string | null;
+}
+
+export interface BarcodePlan {
+  /** Code attribué à chaque ligne ('' si conflit). */
+  barcodes: string[];
+  conflicts: Array<{ index: number; message: string }>;
+}
+
+/**
+ * Planifie les codes d'un lot (import, rétrofit) : réserve un bloc de numéros en une
+ * transaction, puis détecte les conflits (doublon dans le lot, code déjà pris en base).
+ * N'écrit rien : l'appelant écrit produits et index dans son propre batch.
+ */
+export async function planBarcodes(companyId: string, items: BarcodePlanInput[]): Promise<BarcodePlan> {
+  const barcodes = items.map(() => '');
+  const conflicts: BarcodePlan['conflicts'] = [];
+  const requested = items.map((item) => normalizeBarcode(item.barcode));
+
+  const firstSeen = new Set<string>();
+  requested.forEach((code, index) => {
+    if (!code) return;
+    if (firstSeen.has(code)) {
+      conflicts.push({ index, message: 'Code-barres « ' + code + ' » en doublon dans le lot' });
+    } else {
+      firstSeen.add(code);
+    }
+  });
+  const isBlocked = (index: number) => conflicts.some((conflict) => conflict.index === index);
+
+  const toGenerate = items
+    .map((item, index) => (!requested[index] && !isBlocked(index) ? index : -1))
+    .filter((index) => index >= 0);
+  if (toGenerate.length > 0) {
+    const start = await reserveBarcodeNumbers(companyId, toGenerate.length);
+    const prefix = companyBarcodePrefix(companyId);
+    toGenerate.forEach((index, rank) => {
+      barcodes[index] = buildInternalBarcode(prefix, start + rank);
+    });
+  }
+  requested.forEach((code, index) => {
+    if (code && !isBlocked(index)) barcodes[index] = code;
+  });
+
+  const toCheck = barcodes.map((code, index) => (code ? index : -1)).filter((index) => index >= 0);
+  const owners = await getBarcodeOwners(
+    companyId,
+    toCheck.map((index) => barcodes[index]),
+  );
+  for (const index of toCheck) {
+    const code = barcodes[index];
+    const owner = owners.get(code);
+    if (owner?.productId && owner.productId !== items[index].productId) {
+      conflicts.push({
+        index,
+        message: 'Code-barres « ' + code + ' » déjà utilisé par « ' + (owner.productName || 'un autre produit') + ' »',
+      });
+      barcodes[index] = '';
+    }
+  }
+
+  return { barcodes, conflicts };
+}
+
+/** Ajoute l'écriture de l'index d'un code au batch de l'appelant. */
+export function addBarcodeIndexToBatch(
+  batch: WriteBatch,
+  companyId: string,
+  productId: string,
+  productName: string,
+  barcode: string,
+): void {
+  batch.set(doc(db, COLLECTIONS.companyBarcodeIndex(companyId), barcodeDocId(barcode)), {
+    productId,
+    productName,
+    createdAt: serverTimestamp(),
+  });
+}

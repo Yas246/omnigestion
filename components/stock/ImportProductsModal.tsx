@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { doc, collection, getDocs, query, where, writeBatch, Timestamp } from 'firebase/firestore';
+import { doc, collection, getDocs, query, where, writeBatch, Timestamp, type WriteBatch } from 'firebase/firestore';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,7 @@ import { db, COLLECTIONS } from '@/lib/firebase';
 import { useAuth } from '@/lib/auth-context';
 import { useSettings } from '@/lib/hooks/useSettings';
 import { parseProductFile, type ParsedProduct } from '@/lib/utils/excelParser';
+import { addBarcodeIndexToBatch, planBarcodes } from '@/lib/services/barcode-service';
 import type { Product } from '@/types';
 
 interface ImportProductsModalProps {
@@ -157,95 +158,102 @@ export function ImportProductsModal({ open, onOpenChange, onImportComplete }: Im
         snapshot.docs.map(doc => (doc.data() as Product).name.toLowerCase())
       );
 
-      // Utiliser un batch pour l'import
-      const batch = writeBatch(db);
-      const batchSize = 500; // Firestore batch limit
-      let currentBatch = 0;
+      // Lignes réellement importées (hors doublons de noms) et leurs identifiants
+      const companyId = user.currentCompanyId;
+      const productIds = parsedProducts.map(() => doc(collection(db, COLLECTIONS.companyProducts(companyId))).id);
+      const rows = parsedProducts
+        .map((parsedProduct, index) => ({ parsedProduct, index }))
+        .filter(({ parsedProduct }) => !existingProductNames.has(parsedProduct.name.toLowerCase()));
+      skippedCount += parsedProducts.length - rows.length;
 
-      for (const parsedProduct of parsedProducts) {
-        // Vérifier si le produit existe déjà
-        if (existingProductNames.has(parsedProduct.name.toLowerCase())) {
-          skippedCount++;
+      // Réception à l'import : le dépôt principal (hub de stock)
+      const defaultWarehouseId = warehouses?.find((w) => w.isMain || w.type === 'main')?.id
+        ?? settings?.stock?.defaultWarehouseId;
+      const defaultWarehouseName = warehouses?.find((w) => w.id === defaultWarehouseId)?.name ?? 'Dépôt principal';
+
+      // Codes-barres planifiés d'avance : générés en bloc, conflits détectés avant écriture
+      const plan = await planBarcodes(
+        companyId,
+        rows.map(({ parsedProduct, index }) => ({
+          productId: productIds[index],
+          productName: parsedProduct.name,
+          barcode: parsedProduct.barcode,
+        })),
+      );
+
+      // Écritures par lots (Firestore : 500 opérations au maximum par batch)
+      let batch: WriteBatch = writeBatch(db);
+      let operationsInBatch = 0;
+      const flush = async () => {
+        if (operationsInBatch === 0) return;
+        await batch.commit();
+        batch = writeBatch(db);
+        operationsInBatch = 0;
+      };
+
+      for (const { parsedProduct, index } of rows) {
+        const productId = productIds[index];
+        const productRef = doc(db, COLLECTIONS.companyProducts(companyId), productId);
+        const barcode = plan.barcodes[index];
+        const conflict = plan.conflicts.find((item) => item.index === index);
+
+        // Code en conflit : ligne en erreur, aucun doublon créé
+        if (!barcode || conflict) {
+          errorCount++;
+          errorDetails.push(
+            `Ligne ${parsedProduct.rowNumber} (${parsedProduct.name}) : ${conflict?.message ?? 'code-barres non attribué'}`
+          );
           continue;
         }
 
-        try {
-          const productId = doc(collection(db, COLLECTIONS.companyProducts(user.currentCompanyId))).id;
-          const productRef = doc(db, COLLECTIONS.companyProducts(user.currentCompanyId), productId);
+        const productData: Omit<Product, 'id'> = {
+          companyId,
+          name: parsedProduct.name,
+          code: `PROD-${Date.now().toString().slice(-6)}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+          barcode,
+          warehouseId: defaultWarehouseId,
+          purchasePrice: Number(parsedProduct.purchasePrice) || 0,
+          retailPrice: Number(parsedProduct.retailPrice) || 0,
+          wholesalePrice: Number(parsedProduct.wholesalePrice) || 0,
+          wholesaleThreshold: Number(parsedProduct.wholesaleThreshold) || 10,
+          currentStock: Number(parsedProduct.quantity) || 0,
+          alertThreshold: Number(parsedProduct.alertThreshold) || 5,
+          ...(parsedProduct.category && { category: parsedProduct.category }),
+          status: parsedProduct.quantity <= (Number(parsedProduct.alertThreshold) || 5) ? 'low' : parsedProduct.quantity === 0 ? 'out' : 'ok',
+          unit: parsedProduct.unit || 'Pièce',
+          isActive: true,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+        };
 
-          // Réception à l'import : le dépôt principal (hub de stock)
-          const defaultWarehouseId = warehouses?.find((w) => w.isMain || w.type === 'main')?.id
-            ?? settings?.stock?.defaultWarehouseId;
+        batch.set(productRef, productData);
+        addBarcodeIndexToBatch(batch, companyId, productId, parsedProduct.name, barcode);
+        operationsInBatch += 2;
 
-          const productData: Omit<Product, 'id'> = {
-            companyId: user.currentCompanyId,
-            name: parsedProduct.name,
-            code: `PROD-${Date.now().toString().slice(-6)}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
-            warehouseId: defaultWarehouseId,
-            purchasePrice: Number(parsedProduct.purchasePrice) || 0,
-            retailPrice: Number(parsedProduct.retailPrice) || 0,
-            wholesalePrice: Number(parsedProduct.wholesalePrice) || 0,
-            wholesaleThreshold: Number(parsedProduct.wholesaleThreshold) || 10,
-            currentStock: Number(parsedProduct.quantity) || 0,
-            alertThreshold: Number(parsedProduct.alertThreshold) || 5,
-            ...(parsedProduct.category && { category: parsedProduct.category }),
-            status: parsedProduct.quantity <= (Number(parsedProduct.alertThreshold) || 5) ? 'low' : parsedProduct.quantity === 0 ? 'out' : 'ok',
-            unit: parsedProduct.unit || 'Pièce',
-            isActive: true,
-            createdAt: Timestamp.now(),
-            updatedAt: Timestamp.now(),
-          };
-
-          batch.set(productRef, productData);
-
-          // Créer la répartition de stock dans le dépôt par défaut
-          if (defaultWarehouseId) {
-            // Créer le document warehouse_quantities (collection centralisée)
-            const warehouseQuantitiesRef = doc(
-              db,
-              `companies/${user.currentCompanyId}/warehouse_quantities`,
-              productId
-            );
-            batch.set(warehouseQuantitiesRef, {
+        // Répartition de stock dans le dépôt par défaut
+        if (defaultWarehouseId) {
+          batch.set(
+            doc(db, `companies/${companyId}/warehouse_quantities`, productId),
+            {
               productId: productId,
               quantities: [{
                 warehouseId: defaultWarehouseId,
-                warehouseName: warehouses?.find((w) => w.id === defaultWarehouseId)?.name ?? 'Dépôt principal',
+                warehouseName: defaultWarehouseName,
                 quantity: Number(parsedProduct.quantity) || 0,
               }],
               createdAt: Timestamp.now(),
               updatedAt: Timestamp.now(),
-            });
-          }
-
-          currentBatch++;
-
-          // Si le batch est plein, l'exécuter et en créer un nouveau
-          if (currentBatch >= batchSize) {
-            await batch.commit();
-            currentBatch = 0;
-          }
-
-          successCount++;
-        } catch (error: any) {
-          errorCount++;
-          errorDetails.push(`Ligne ${parsedProduct.rowNumber}: ${error.message}`);
+            }
+          );
+          operationsInBatch += 1;
         }
-      }
 
-      // Exécuter le dernier batch s'il reste des opérations
-      if (currentBatch > 0) {
-        console.log('[ImportProductsModal] Commit du batch avec', currentBatch, 'opérations');
-        try {
-          await batch.commit();
-          console.log('[ImportProductsModal] Batch commit réussi');
-        } catch (commitError) {
-          console.error('[ImportProductsModal] Erreur lors du commit du batch:', commitError);
-          throw commitError;
+        if (operationsInBatch >= 480) {
+          await flush();
         }
-      } else {
-        console.warn('[ImportProductsModal] Aucune opération à committer (currentBatch = 0)');
+        successCount++;
       }
+      await flush();
 
       setImportResult({
         success: successCount,
@@ -364,7 +372,11 @@ export function ImportProductsModal({ open, onOpenChange, onImportComplete }: Im
                 <div><Badge variant="outline">Seuil de gros</Badge> (défaut: 10)</div>
                 <div><Badge variant="outline">Catégorie</Badge> (optionnel)</div>
                 <div><Badge variant="outline">Unité</Badge> (défaut: Pièce)</div>
+                <div><Badge variant="outline">Code-barres</Badge> (optionnel — vide : généré)</div>
               </div>
+              <p className="text-xs text-muted-foreground">
+                Astuce : saisissez la colonne Code-barres au format texte pour conserver les zéros initiaux.
+              </p>
             </div>
           </div>
         )}
@@ -418,6 +430,7 @@ export function ImportProductsModal({ open, onOpenChange, onImportComplete }: Im
                         <TableHead>Seuil alerte</TableHead>
                         <TableHead>Catégorie</TableHead>
                         <TableHead>Unité</TableHead>
+                        <TableHead>Code-barres</TableHead>
                         <TableHead>Statut</TableHead>
                         <TableHead className="w-10"></TableHead>
                       </TableRow>
@@ -436,6 +449,9 @@ export function ImportProductsModal({ open, onOpenChange, onImportComplete }: Im
                             <TableCell>{product.alertThreshold}</TableCell>
                             <TableCell>{product.category || '-'}</TableCell>
                             <TableCell>{product.unit}</TableCell>
+                            <TableCell className="text-xs text-muted-foreground">
+                              {product.barcode || <span className="italic">généré</span>}
+                            </TableCell>
                             <TableCell>
                               {product.errors.length === 0 && product.warnings.length === 0 && (
                                 <Badge variant="default" className="gap-1">

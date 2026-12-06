@@ -9,6 +9,7 @@ export function exportProductsToExcel(products: Product[]): void {
   const data = products.map((product) => ({
     'Produit': product.name || '',
     'Code': product.code || '',
+    'Code-barres': product.barcode || '',
     'Unité': product.unit || 'Pièce',
     'Quantité': product.currentStock || 0,
     'Prix d\'achat': product.purchasePrice || 0,
@@ -28,6 +29,7 @@ export function exportProductsToExcel(products: Product[]): void {
   worksheet['!cols'] = [
     { wch: 30 }, // Produit
     { wch: 15 }, // Code
+    { wch: 16 }, // Code-barres
     { wch: 10 }, // Unité
     { wch: 10 }, // Quantité
     { wch: 12 }, // Prix d'achat
@@ -61,6 +63,7 @@ export function exportProductsToCSV(products: Product[]): void {
   const data = products.map((product) => ({
     'Produit': product.name || '',
     'Code': product.code || '',
+    'Code-barres': product.barcode || '',
     'Unité': product.unit || 'Pièce',
     'Quantité': product.currentStock || 0,
     'Prix d\'achat': product.purchasePrice || 0,
