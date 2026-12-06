@@ -149,13 +149,17 @@ export function ImportProductsModal({ open, onOpenChange, onImportComplete }: Im
     const errorDetails: string[] = [];
 
     try {
+      // SANS filtre companyId : les produits créés via la fiche produit n'ont pas ce
+      // champ (l'appartenance est portée par le chemin de la sous-collection) — le
+      // filtrer ferait rater les doublons de noms du catalogue saisi à la main.
       const q = query(
-        collection(db, COLLECTIONS.companyProducts(user.currentCompanyId)),
-        where('companyId', '==', user.currentCompanyId)
+        collection(db, COLLECTIONS.companyProducts(user.currentCompanyId))
       );
       const snapshot = await getDocs(q);
       const existingProductNames = new Set(
-        snapshot.docs.map(doc => (doc.data() as Product).name.toLowerCase())
+        snapshot.docs
+          .filter(doc => !doc.data().deletedAt)
+          .map(doc => (doc.data() as Product).name.toLowerCase())
       );
 
       // Lignes réellement importées (hors doublons de noms) et leurs identifiants
