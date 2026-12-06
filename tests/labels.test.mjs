@@ -16,7 +16,7 @@ test('capacités : 24 / 40 / 65 étiquettes par feuille', () => {
   assert.equal(labelCapacity('confort'), 24);
   assert.equal(labelCapacity('standard'), 40);
   assert.equal(labelCapacity('compact'), 65);
-  assert.equal(DEFAULT_LABEL_LAYOUT, 'standard');
+  assert.equal(DEFAULT_LABEL_LAYOUT, 'compact');
 });
 
 test('remplissage maximal : la feuille est toujours pleine', () => {

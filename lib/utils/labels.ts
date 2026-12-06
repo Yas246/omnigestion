@@ -69,7 +69,7 @@ export const LABEL_LAYOUTS: Record<LabelLayoutId, LabelLayout> = {
   },
 };
 
-export const DEFAULT_LABEL_LAYOUT: LabelLayoutId = 'standard';
+export const DEFAULT_LABEL_LAYOUT: LabelLayoutId = 'compact';
 export const LABEL_LAYOUT_STORAGE_KEY = 'omnigestion.labels.layout';
 
 export const MIN_BAR_WIDTH_MM = 0.2;
