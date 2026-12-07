@@ -52,7 +52,7 @@ export default function CashPage() {
     isLoading: movementsLoading,
   } = useCashMovementsRealtime();
   const { invoices: allInvoices } = useInvoicesRealtime();
-  const { payments: clientCreditPayments } = useClientCredits();
+  const { credits, payments: clientCreditPayments } = useClientCredits();
 
   // Garder le store pour les autres fonctions utilitaires (CRUD)
   const { deleteCashRegister } = useCashRegistersStore();
@@ -126,8 +126,15 @@ export default function CashPage() {
 
     // Entrées aujourd'hui = même logique que le CA journalier
     // (paidAmount des factures du jour + paiements de crédits du jour)
+    // — scopé sur le contexte de travail comme les sorties : une facture sans
+    // boutique (historique) n'est visible qu'en Global.
+    const boutiqueIds = new Set(cashRegisters.map(cr => cr.warehouseId).filter(Boolean));
+    const inContext = (warehouseId?: string | null) =>
+      !activeWarehouseId || (warehouseId ? boutiqueIds.has(warehouseId) : activeWarehouseId === mainWarehouse?.id);
+
     const todayInvoices = allInvoices.filter(inv => {
       if (inv.status === 'cancelled') return false;
+      if (!inContext(inv.warehouseId)) return false;
       const invDate = new Date(inv.date);
       invDate.setHours(0, 0, 0, 0);
       return invDate.getTime() === today.getTime();
@@ -135,8 +142,13 @@ export default function CashPage() {
 
     const todayPaidAmount = todayInvoices.reduce((sum, inv) => sum + (inv.paidAmount || 0), 0);
 
+    // Paiements de crédits du jour : scopés via la boutique du crédit lié
+    const warehouseIdByCredit = new Map(
+      credits.map(c => [c.id, c.warehouseId ?? null])
+    );
     const todayCreditPayments = Object.values(clientCreditPayments).flat()
       .filter(cp => {
+        if (!inContext(warehouseIdByCredit.get(cp.creditId) ?? null)) return false;
         const payDate = new Date(cp.createdAt);
         payDate.setHours(0, 0, 0, 0);
         return payDate.getTime() === today.getTime();
@@ -154,15 +166,20 @@ export default function CashPage() {
       .reduce((sum, m) => sum + m.amount, 0);
 
     return { todayIn, todayOut };
-  }, [movements, allInvoices, clientCreditPayments]);
+  }, [movements, allInvoices, clientCreditPayments, credits, cashRegisters, activeWarehouseId, mainWarehouse]);
 
   // Calculer les totaux du jour pour l'affichage
   const todayInCount = useMemo(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
+    const boutiqueIds = new Set(cashRegisters.map(cr => cr.warehouseId).filter(Boolean));
+    const inContext = (warehouseId?: string | null) =>
+      !activeWarehouseId || (warehouseId ? boutiqueIds.has(warehouseId) : activeWarehouseId === mainWarehouse?.id);
+
     const todayInvoices = allInvoices.filter(inv => {
       if (inv.status === 'cancelled') return false;
+      if (!inContext(inv.warehouseId)) return false;
       const invDate = new Date(inv.date);
       invDate.setHours(0, 0, 0, 0);
       return invDate.getTime() === today.getTime();
