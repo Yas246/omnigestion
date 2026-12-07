@@ -1277,7 +1277,26 @@ export function useInvoices() {
           updateData.paidBy = user.id;
         }
 
-        transaction.update(invoiceRef, updateData);
+        // Firestore refuse tout champ undefined (ex. productCode d'un produit sans
+        // référence interne) : même nettoyage que la création.
+        const removeUndefined = (obj: any): any => {
+          const cleaned: any = {};
+          for (const [key, value] of Object.entries(obj)) {
+            if (value === undefined) continue;
+            if (Array.isArray(value)) {
+              cleaned[key] = value.map((item: any) =>
+                item && typeof item === 'object' ? removeUndefined(item) : item
+              );
+            } else if (value && typeof value === 'object' && !(value instanceof Date)) {
+              cleaned[key] = removeUndefined(value);
+            } else {
+              cleaned[key] = value;
+            }
+          }
+          return cleaned;
+        };
+
+        transaction.update(invoiceRef, removeUndefined(updateData));
 
         return { id: invoiceId, invoiceNumber: oldInvoice.invoiceNumber, total, status, remainingAmount };
       });
