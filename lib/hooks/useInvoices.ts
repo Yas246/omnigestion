@@ -732,6 +732,10 @@ export function useInvoices() {
         const invoicesCollection = collection(db, COLLECTIONS.companyInvoices(user.currentCompanyId));
         const invoiceRef = doc(invoicesCollection);
 
+        // Nom réel de la boutique de la vente (choix en vue Global ou contexte actif)
+        const venteWarehouseName = [...boutiques, ...(mainWarehouse ? [mainWarehouse] : [])]
+          .find((w) => w.id === targetWarehouseId)?.name ?? currentWarehouse?.name ?? 'Dépôt principal';
+
         // Construire l'objet de paiement selon le mode
         const paymentData: any = {
           companyId: user.currentCompanyId,
@@ -764,7 +768,7 @@ export function useInvoices() {
 
         // Boutique de la vente (figée pour l'historique et les stats par boutique)
         paymentData.warehouseId = targetWarehouseId;
-        paymentData.warehouseName = currentWarehouse?.name ?? 'Dépôt principal';
+        paymentData.warehouseName = venteWarehouseName;
 
         // Ajouter les champs optionnels uniquement s'ils sont définis
         if (data.clientId) paymentData.clientId = data.clientId;
@@ -854,6 +858,8 @@ export function useInvoices() {
             companyId: user.currentCompanyId,
             clientId: data.clientId,
             clientName,
+            warehouseId: targetWarehouseId,
+            warehouseName: venteWarehouseName,
             invoiceId: invoiceRef.id,
             invoiceNumber,
             amount: total,
@@ -1242,6 +1248,8 @@ export function useInvoices() {
 
           transaction.set(creditRef, {
             companyId, clientId: data.clientId, clientName: cName,
+            warehouseId: oldInvoice.warehouseId ?? null,
+            warehouseName: oldInvoice.warehouseName ?? null,
             invoiceId, invoiceNumber: oldInvoice.invoiceNumber,
             amount: total, amountPaid: data.paidAmount, remainingAmount,
             status: remainingAmount < total ? 'partial' : 'active',

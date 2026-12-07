@@ -8,13 +8,14 @@ import { KpiCard, KpiCardHeader, KpiCardValue } from '@/components/ui/kpi-card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Loader2, Plus, DollarSign, Calendar, CreditCard } from 'lucide-react';
+import { Loader2, Plus, DollarSign, Calendar, CreditCard, Store } from 'lucide-react';
 import { useClientCreditsRealtime } from '@/lib/react-query/useClientCreditsRealtime';
 import { useClientCredits } from '@/lib/hooks/useClientCredits'; // Garder pour les fonctions CRUD
 import { usePermissions } from '@/lib/hooks/usePermissions';
 import { PermissionGate } from '@/components/auth';
 import { CreditPaymentDialog } from '@/components/credits/CreditPaymentDialog';
 import { ManualCreditDialog } from '@/components/credits/ManualCreditDialog';
+import { useAuth } from '@/lib/auth-context';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { toast } from 'sonner';
@@ -28,6 +29,7 @@ export default function CreditsPage() {
   const router = useRouter();
   const { format: formatAmount } = useCurrency();
   const { canAccessModule, getFirstAccessiblePage } = usePermissions();
+  const { activeWarehouseId } = useAuth();
 
   // NOUVEAU hook React Query + onSnapshot pour temps réel
   const { credits, isLoading } = useClientCreditsRealtime();
@@ -62,9 +64,16 @@ export default function CreditsPage() {
     return labels[status] || { label: status, variant: 'outline' };
   };
 
+  // Scoping par contexte de travail : Global = tous les crédits (y compris les
+  // crédits manuels sans boutique) ; contexte boutique = les crédits de cette boutique.
+  const scopedCredits = useMemo(() => {
+    if (!activeWarehouseId) return credits;
+    return credits.filter((credit) => credit.warehouseId === activeWarehouseId);
+  }, [credits, activeWarehouseId]);
+
   // Filtrage local optimisé avec useMemo
   const filteredCredits = useMemo(() => {
-    return credits.filter((credit) => {
+    return scopedCredits.filter((credit) => {
       // 'active' inclut à la fois 'active' et 'partial'
       const matchesStatus =
         statusFilter === 'all' ||
@@ -81,18 +90,18 @@ export default function CreditsPage() {
         credit.invoiceNumber?.toLowerCase().includes(debouncedSearchQuery.toLowerCase());
       return matchesStatus && matchesSearch;
     });
-  }, [credits, statusFilter, debouncedSearchQuery]);
+  }, [scopedCredits, statusFilter, debouncedSearchQuery]);
 
-  // Crédits actifs uniquement (ni payés, ni annulés) pour les statistiques - optimisé avec useMemo
+  // Statistiques sur le périmètre scopé (indépendantes de la recherche/statut)
   const { totalCredits, totalPaid, totalRemaining, activeCreditsCount } = useMemo(() => {
-    const activeCredits = credits.filter((c) => c.status !== 'paid' && c.status !== 'cancelled');
+    const activeCredits = scopedCredits.filter((c) => c.status !== 'paid' && c.status !== 'cancelled');
     return {
       totalCredits: activeCredits.reduce((sum, c) => sum + (c.amount || 0), 0),
       totalPaid: activeCredits.reduce((sum, c) => sum + (c.amountPaid || 0), 0),
       totalRemaining: activeCredits.reduce((sum, c) => sum + (c.remainingAmount || 0), 0),
       activeCreditsCount: activeCredits.length,
     };
-  }, [credits]);
+  }, [scopedCredits]);
 
   const handlePayment = async (data: any) => {
     if (!selectedCredit) return;
@@ -207,7 +216,7 @@ export default function CreditsPage() {
                   className="flex flex-wrap items-center gap-3 p-4 border rounded-lg hover:bg-muted/50 transition-colors sm:flex-nowrap sm:justify-between"
                 >
                   <div className="flex-1">
-                    <div className="flex items-center gap-3 mb-2">
+                    <div className="flex flex-wrap items-center gap-3 mb-2">
                       <span className="font-medium">{credit.clientName}</span>
                       {credit.invoiceNumber && (
                         <span className="text-sm text-muted-foreground">
@@ -217,6 +226,12 @@ export default function CreditsPage() {
                       <Badge variant={getStatusLabel(credit.status).variant}>
                         {getStatusLabel(credit.status).label}
                       </Badge>
+                      {credit.warehouseName ? (
+                        <Badge variant="secondary" className="gap-1">
+                          <Store className="h-3 w-3" />
+                          {credit.warehouseName}
+                        </Badge>
+                      ) : null}
                     </div>
                     <div className="flex items-center gap-4 text-sm">
                       <span className="text-muted-foreground">
