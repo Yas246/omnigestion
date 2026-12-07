@@ -67,7 +67,7 @@ export default function DashboardPage() {
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(undefined);
   const { stats, loading, error } = useDashboard(selectedDate);
   const { isGlobalView } = useBoutiqueContext();
-  const { hasPermission, getFirstAccessiblePage } = usePermissions();
+  const { hasPermission, isAdmin, getFirstAccessiblePage } = usePermissions();
 
   // Vérifier les permissions et rediriger si nécessaire
   useEffect(() => {
@@ -218,18 +218,20 @@ export default function DashboardPage() {
           />
         </KpiCard>
 
-        <KpiCard variant="info">
-          <KpiCardHeader
-            title="Bénéfice estimé"
-            icon={<DollarSign className="h-5 w-5" />}
-            iconVariant="info"
-          />
-          <KpiCardValue
-            value={`${formatPrice(stats.todayProfit)} ${currency}`}
-            label={`Marge ${dateLabel}`}
-            variant="info"
-          />
-        </KpiCard>
+        {isAdmin && (
+          <KpiCard variant="info">
+            <KpiCardHeader
+              title="Bénéfice estimé"
+              icon={<DollarSign className="h-5 w-5" />}
+              iconVariant="info"
+            />
+            <KpiCardValue
+              value={`${formatPrice(stats.todayProfit)} ${currency}`}
+              label={`Marge ${dateLabel}`}
+              variant="info"
+            />
+          </KpiCard>
+        )}
       </div>
 
       {/* Vue Global : comparatif par boutique */}

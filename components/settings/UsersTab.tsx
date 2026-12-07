@@ -22,6 +22,14 @@ type Permission = {
   actions: string[];
 };
 
+/** Pack pré-coché à la création d'un employé : le poste de vendeur standard. */
+const DEFAULT_EMPLOYEE_PERMISSIONS: Permission[] = [
+  { module: 'dashboard', actions: ['read'] },
+  { module: 'sales', actions: ['read', 'create'] },
+  { module: 'stock', actions: ['read'] },
+  { module: 'cash', actions: ['read'] },
+];
+
 const AVAILABLE_PERMISSIONS = [
   {
     module: 'dashboard',
@@ -51,6 +59,7 @@ const AVAILABLE_PERMISSIONS = [
       { value: 'transfer', label: 'Transferts entre dépôts' },
       { value: 'loss', label: 'Enregistrer les pertes' },
       { value: 'movements', label: 'Voir les mouvements' },
+      { value: 'viewPurchasePrice', label: "Voir le prix d'achat" },
     ],
   },
   {
@@ -414,7 +423,8 @@ export function UsersTab() {
     setPhone('');
     setPosition('');
     setRole('employee');
-    setPermissions([]);
+    // Pré-cocher le pack de permissions du vendeur standard à la création
+    setPermissions(DEFAULT_EMPLOYEE_PERMISSIONS);
     setBoutiqueId('');
     setShowPasswordField(false);
   };
@@ -580,7 +590,16 @@ export function UsersTab() {
                     <h3 className="font-semibold">Rôle et permissions</h3>
                     <div className="space-y-2">
                       <Label htmlFor="role">Rôle *</Label>
-                      <Select value={role} onValueChange={(value: 'admin' | 'employee') => setRole(value)}>
+                      <Select
+                        value={role}
+                        onValueChange={(value: 'admin' | 'employee') => {
+                          setRole(value);
+                          // (Re)choisir Employé en création : pré-cocher le pack vendeur standard
+                          if (value === 'employee' && !editingUserId) {
+                            setPermissions(DEFAULT_EMPLOYEE_PERMISSIONS);
+                          }
+                        }}
+                      >
                         <SelectTrigger id="role">
                           <SelectValue />
                         </SelectTrigger>

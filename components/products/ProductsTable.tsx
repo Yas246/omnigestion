@@ -37,6 +37,7 @@ import {
   Tags,
 } from "lucide-react";
 import { PermissionGate } from "@/components/auth";
+import { usePermissions } from "@/lib/hooks/usePermissions";
 import { useDebounce } from "@/lib/hooks/useDebounce";
 import { useCurrency } from "@/lib/hooks/useCurrency";
 
@@ -97,6 +98,9 @@ export function ProductsTable({
 
   // Auth pour avoir le companyId
   const { user } = useAuth();
+  // Prix d'achat : réservé à l'admin et aux employés avec la permission dédiée
+  const { isAdmin, hasPermission } = usePermissions();
+  const canViewPurchasePrice = isAdmin || hasPermission('stock', 'viewPurchasePrice');
 
   // Hook pour obtenir le stock d'affichage (avec filtre entrepôt)
   const { getDisplayStock } = useProductDisplayStock();
@@ -295,7 +299,9 @@ export function ProductsTable({
             <TableRow>
               <TableHead className="w-16 text-center">#</TableHead>
               <TableHead>Produit</TableHead>
-              <TableHead className="text-right">Prix achat</TableHead>
+              {canViewPurchasePrice && (
+                <TableHead className="text-right">Prix achat</TableHead>
+              )}
               <TableHead className="text-right">Prix vente</TableHead>
               <TableHead className="text-center">Stock</TableHead>
               <TableHead>Statut</TableHead>
@@ -305,13 +311,13 @@ export function ProductsTable({
           <TableBody>
             {loading && filteredProducts.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={8} className="h-24 text-center">
+                <TableCell colSpan={canViewPurchasePrice ? 8 : 7} className="h-24 text-center">
                   Chargement...
                 </TableCell>
               </TableRow>
             ) : filteredProducts.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={8} className="h-24 text-center">
+                <TableCell colSpan={canViewPurchasePrice ? 8 : 7} className="h-24 text-center">
                   <div className="flex flex-col items-center gap-2">
                     <Package className="h-8 w-8 text-muted-foreground/50" />
                     <p className="text-sm text-muted-foreground">
@@ -342,9 +348,11 @@ export function ProductsTable({
                       )}
                     </div>
                   </TableCell>
-                  <TableCell className="text-right">
-                    {formatPrice(product.purchasePrice)}
-                  </TableCell>
+                  {canViewPurchasePrice && (
+                    <TableCell className="text-right">
+                      {formatPrice(product.purchasePrice)}
+                    </TableCell>
+                  )}
                   <TableCell className="text-right">
                     {formatPrice(product.retailPrice)}
                   </TableCell>

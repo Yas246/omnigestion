@@ -528,7 +528,7 @@ export default function StockPage() {
       )}
 
       {/* Statistiques */}
-      <div className="grid gap-4 md:grid-cols-5">
+      <div className={`grid gap-4 md:grid-cols-4 ${isAdminUser ? 'lg:grid-cols-5' : ''}`}>
         <KpiCard variant="info">
           <KpiCardHeader
             title="Total produits"
@@ -581,18 +581,20 @@ export default function StockPage() {
           />
         </KpiCard>
 
-        <KpiCard variant="success">
-          <KpiCardHeader
-            title="Bénéfice estimé"
-            icon={<DollarSign className="h-5 w-5" />}
-            iconVariant="success"
-          />
-          <KpiCardValue
-            value={isLoading ? '...' : formatAmount(globalStats.estimatedProfit)}
-            label="Basé sur le stock actuel"
-            variant="success"
-          />
-        </KpiCard>
+        {isAdminUser && (
+          <KpiCard variant="success">
+            <KpiCardHeader
+              title="Bénéfice estimé"
+              icon={<DollarSign className="h-5 w-5" />}
+              iconVariant="success"
+            />
+            <KpiCardValue
+              value={isLoading ? '...' : formatAmount(globalStats.estimatedProfit)}
+              label="Basé sur le stock actuel"
+              variant="success"
+            />
+          </KpiCard>
+        )}
       </div>
 
       {/* Liste des produits */}
