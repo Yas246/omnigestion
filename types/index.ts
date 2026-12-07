@@ -383,6 +383,10 @@ export interface ClientCredit {
   clientId?: string;
   clientName: string;
 
+  /** Boutique de la vente d'origine (les crédits manuels peuvent ne pas en avoir). */
+  warehouseId?: string;
+  warehouseName?: string;
+
   invoiceId?: string;
   invoiceNumber?: string;
 

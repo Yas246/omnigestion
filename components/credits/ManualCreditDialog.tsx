@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,13 +8,16 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar as CalendarComponent } from '@/components/ui/calendar';
-import { Calendar, Loader2 } from 'lucide-react';
+import { Calendar, Loader2, Store } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { useClientsRealtime } from '@/lib/react-query/useClientsRealtime';
 import { useClientCredits } from '@/lib/hooks/useClientCredits';
+import { useAuth } from '@/lib/auth-context';
+import { useBoutiqueContext } from '@/lib/hooks/useBoutiqueContext';
 import { toast } from 'sonner';
 import { useCurrency } from '@/lib/hooks/useCurrency';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 interface ManualCreditDialogProps {
   open: boolean;
@@ -25,6 +28,15 @@ export function ManualCreditDialog({ open, onOpenChange }: ManualCreditDialogPro
   const { clients } = useClientsRealtime();
   const { currencyLabel } = useCurrency();
   const { createCredit } = useClientCredits();
+  const { user } = useAuth();
+  const { boutiques } = useBoutiqueContext();
+
+  const isEmployee = user?.role === 'employee';
+  // Employé : sa boutique, automatiquement. Admin : sélecteur.
+  const maBoutique = useMemo(
+    () => boutiques.find((b) => b.id === user?.warehouseId) ?? null,
+    [boutiques, user?.warehouseId]
+  );
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
@@ -34,6 +46,15 @@ export function ManualCreditDialog({ open, onOpenChange }: ManualCreditDialogPro
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [description, setDescription] = useState('');
+  const [boutiqueId, setBoutiqueId] = useState<string>('');
+
+  // Ouvrir le dialogue : l'employé est préaffecté à sa boutique
+  useEffect(() => {
+    if (open && isEmployee && maBoutique) {
+      setBoutiqueId(maBoutique.id);
+    }
+    if (!open) setBoutiqueId('');
+  }, [open, isEmployee, maBoutique]);
 
   const filteredClients = useMemo(() => {
     if (!clientSearch || clientSearch.length < 2) return [];
@@ -53,12 +74,20 @@ export function ManualCreditDialog({ open, onOpenChange }: ManualCreditDialogPro
       toast.error('Veuillez remplir tous les champs obligatoires');
       return;
     }
+    // Boutique : imposée pour l'employé, choisie pour l'admin
+    const boutique = isEmployee ? maBoutique : boutiques.find((b) => b.id === boutiqueId) ?? null;
+    if (!boutique) {
+      toast.error('Veuillez sélectionner la boutique');
+      return;
+    }
 
     setIsSubmitting(true);
     try {
       await createCredit({
         clientId: selectedClientId,
         clientName: selectedClient.name,
+        warehouseId: boutique.id,
+        warehouseName: boutique.name,
         amount: parseFloat(amount),
         date: selectedDate,
         notes: description || undefined,
@@ -79,6 +108,7 @@ export function ManualCreditDialog({ open, onOpenChange }: ManualCreditDialogPro
     setAmount('');
     setSelectedDate(new Date());
     setDescription('');
+    setBoutiqueId('');
     onOpenChange(false);
   };
 
@@ -132,6 +162,33 @@ export function ManualCreditDialog({ open, onOpenChange }: ManualCreditDialogPro
               )}
             </div>
           </div>
+
+          {/* Boutique : sélecteur pour l'admin, imposée pour l'employé */}
+          {isEmployee ? (
+            <div className="space-y-2">
+              <Label>Boutique</Label>
+              <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm bg-muted/50">
+                <Store className="h-4 w-4 text-muted-foreground" />
+                {maBoutique?.name ?? 'Aucune boutique affectée'}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <Label>Boutique *</Label>
+              <Select value={boutiqueId} onValueChange={setBoutiqueId}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Sélectionnez la boutique" />
+                </SelectTrigger>
+                <SelectContent>
+                  {boutiques.map((b) => (
+                    <SelectItem key={b.id} value={b.id}>
+                      {b.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
           {/* Montant */}
           <div className="space-y-2">

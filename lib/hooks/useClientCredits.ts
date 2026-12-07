@@ -19,12 +19,14 @@ import {
 import { db, COLLECTIONS } from '@/lib/firebase';
 import { useAuth } from './useAuth';
 import { useCashRegistersStore } from '@/lib/stores/useCashRegistersStore';
-import { getMainCashRegisterId } from '@/lib/utils/cash-register';
+import { getCashRegisterForContext } from '@/lib/utils/cash-register';
 import type { ClientCredit, ClientCreditPayment, PaymentMode } from '@/types';
 
 export interface ClientCreditInput {
   clientId?: string;
   clientName: string;
+  warehouseId?: string;
+  warehouseName?: string;
   invoiceId?: string;
   invoiceNumber?: string;
   amount: number;
@@ -125,6 +127,8 @@ export function useClientCredits() {
       };
       if (data.invoiceId) creditData.invoiceId = data.invoiceId;
       if (data.invoiceNumber) creditData.invoiceNumber = data.invoiceNumber;
+      if (data.warehouseId) creditData.warehouseId = data.warehouseId;
+      if (data.warehouseName) creditData.warehouseName = data.warehouseName;
       if (data.dueDate) creditData.dueDate = data.dueDate;
       if (data.notes) creditData.notes = data.notes;
 
@@ -195,8 +199,12 @@ export function useClientCredits() {
           updatedAt: new Date(),
         });
 
-        // Créer un mouvement de caisse pour le paiement
-        const cashRegisterId = await getMainCashRegisterId(user.currentCompanyId);
+        // Encaisser dans la caisse de la boutique du crédit (celle de la vente
+        // d'origine) ; un crédit sans boutique remonte à la caisse principale.
+        const cashRegisterId = await getCashRegisterForContext(
+          user.currentCompanyId,
+          credit.warehouseId ?? null
+        );
 
         if (cashRegisterId) {
           const movementsRef = collection(db, COLLECTIONS.companyCashMovements(user.currentCompanyId));
