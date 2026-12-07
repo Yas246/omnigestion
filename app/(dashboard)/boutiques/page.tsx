@@ -140,7 +140,7 @@ export default function BoutiquesPage() {
                   <Users className="h-3 w-3" /> {employeeCounts[b.id] ?? 0} employé(s)
                 </p>
                 <p className="text-xs text-muted-foreground">Stock valorisé au prix d'achat</p>
-                <div className="flex gap-2 pt-2">
+                <div className="flex flex-wrap gap-2 pt-2">
                   <Button variant="outline" size="sm" onClick={() => { setEditingBoutique(b); setIsDialogOpen(true); }}>
                     <Pencil className="h-3 w-3 mr-1" /> Éditer
                   </Button>
